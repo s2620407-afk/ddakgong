@@ -33,6 +33,8 @@ export async function POST(request: Request) {
       deliveryWindow?: unknown;
       deliveryStart?: unknown;
       deliveryEnd?: unknown;
+      latitude?: unknown;
+      longitude?: unknown;
       items?: unknown;
     };
     if (
@@ -41,6 +43,8 @@ export async function POST(request: Request) {
       || typeof payload.deliveryWindow !== "string"
       || typeof payload.deliveryStart !== "string"
       || typeof payload.deliveryEnd !== "string"
+      || (payload.latitude !== undefined && typeof payload.latitude !== "number")
+      || (payload.longitude !== undefined && typeof payload.longitude !== "number")
       || !Array.isArray(payload.items)
     ) throw new Error("주문 요청 형식이 올바르지 않습니다.");
 
@@ -50,6 +54,8 @@ export async function POST(request: Request) {
       deliveryWindow: payload.deliveryWindow,
       deliveryStart: payload.deliveryStart,
       deliveryEnd: payload.deliveryEnd,
+      latitude: payload.latitude as number | undefined,
+      longitude: payload.longitude as number | undefined,
       items: payload.items as OrderItem[],
     });
     return noStoreJson({ result }, { status: 201 });

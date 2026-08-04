@@ -13,9 +13,9 @@ import {
 import { LOCAL_ANONYMOUS_ID_KEY } from "../lib/local-order-store";
 
 const regions = [
-  { id: "seongsu-1ga", name: "성수동" },
-  { id: "seongsu-2ga", name: "성수2가" },
-  { id: "jayang-dong", name: "자양동" },
+  { id: "seongsu-1ga", name: "성수동", latitude: 37.5446, longitude: 127.0559 },
+  { id: "seongsu-2ga", name: "성수2가", latitude: 37.5397, longitude: 127.0562 },
+  { id: "jayang-dong", name: "자양동", latitude: 37.5344, longitude: 127.0716 },
 ];
 
 const deliveries = [
@@ -60,6 +60,8 @@ export default function Home() {
   const [anonymousId, setAnonymousId] = useState("");
   const [userOrders, setUserOrders] = useState<OrderHistoryEntry[]>([]);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
+  const [liveLocation, setLiveLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locationMode, setLocationMode] = useState<"requesting" | "live" | "demo">("requesting");
   const [refreshVersion, setRefreshVersion] = useState(0);
   const restoredRef = useRef(false);
 
@@ -101,6 +103,24 @@ export default function Home() {
       setNotice(error instanceof Error ? error.message : "주문 내역을 불러오지 못했습니다.");
     }
   }
+
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      const timer = window.setTimeout(() => setLocationMode("demo"), 0);
+      return () => window.clearTimeout(timer);
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLiveLocation({ latitude: coords.latitude, longitude: coords.longitude });
+        setLocationMode("live");
+      },
+      () => {
+        setLiveLocation(null);
+        setLocationMode("demo");
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300_000 },
+    );
+  }, []);
 
   useEffect(() => {
     let userId = window.localStorage.getItem(LOCAL_ANONYMOUS_ID_KEY);
@@ -222,6 +242,8 @@ export default function Home() {
     try {
       const now = new Date();
       const range = resolveDeliveryWindow(delivery, now);
+      const demoLocation = regions.find((candidate) => candidate.id === region) ?? regions[0];
+      const orderLocation = liveLocation ?? demoLocation;
       if (Date.parse(range.start) <= now.getTime()) throw new Error("이미 시작된 배송시간입니다. 다른 시간을 선택해 주세요.");
       const payload = await requestJson<{ result: OrderResult }>("/api/orders", {
         method: "POST",
@@ -231,6 +253,8 @@ export default function Home() {
           deliveryWindow: delivery,
           deliveryStart: range.start,
           deliveryEnd: range.end,
+          latitude: orderLocation.latitude,
+          longitude: orderLocation.longitude,
           items,
         }),
       });
@@ -438,7 +462,7 @@ export default function Home() {
                 </div>
               )}
 
-              <CoordinateMap result={match} />
+              <CoordinateMap key={match.orderId} result={match} locationMode={locationMode} />
 
               <div className="receipt">
                 {match.personalItems.map((item, index) => (
@@ -504,12 +528,14 @@ export default function Home() {
   );
 }
 
-function CoordinateMap({ result }: { result: OrderResult }) {
+function CoordinateMap({ result, locationMode }: { result: OrderResult; locationMode: "requesting" | "live" | "demo" }) {
   const user = result.userLocation;
+  const [focusedMartId, setFocusedMartId] = useState<string | number | null>(result.selectedMart?.id ?? null);
   if (!user) return <p className="notice">사용자 기준 좌표가 없어 지도를 표시할 수 없습니다.</p>;
+  const focusedMart = result.candidates.find((candidate) => candidate.martId === focusedMartId) ?? null;
   return (
     <section className="coordinate-map" aria-label="반경 2km 마트 자동 매칭 지도">
-      <div className="map-header"><div><strong>반경 2km 매칭 지도</strong><span>선택 지역 기준 좌표 · 계산 결과 시각화</span></div><small>북 ↑</small></div>
+      <div className="map-header"><div><strong>반경 2km 매칭 지도</strong><span>{locationMode === "live" ? "현재 위치" : locationMode === "requesting" ? "위치 확인 중 · 지역 기준 좌표 사용" : "지역 기준 데모 위치"} · 실제 매칭 결과</span></div><small>북 ↑</small></div>
       <div className="map-canvas">
         <div className="radius-circle"><span>2km</span></div>
         <div className="user-marker" aria-label="사용자 기준 위치"><i>나</i><span>기준 위치</span></div>
@@ -518,13 +544,20 @@ function CoordinateMap({ result }: { result: OrderResult }) {
           const style = candidateMapPosition(candidate, user);
           const winner = result.selectedMart?.id === candidate.martId;
           return (
-            <div className={`map-mart ${winner ? "winner" : candidate.eligible ? "eligible" : "excluded"}`} style={style} key={candidate.martId}>
+            <button type="button" aria-pressed={focusedMartId === candidate.martId} aria-label={`${candidate.martName} 상세 보기`} onClick={() => setFocusedMartId(candidate.martId)} className={`map-mart ${winner ? "winner" : candidate.eligible ? "eligible" : "excluded"}`} style={style} key={candidate.martId}>
               <i>{winner ? "★" : candidate.eligible ? "✓" : "×"}</i>
               <span>{candidate.martName}<small>{formatDistance(candidate.distanceMeters)} · {formatMoney(candidate.groupTotal)}</small></span>
-            </div>
+            </button>
           );
         })}
       </div>
+      {focusedMart && (
+        <div className="map-detail" role="status">
+          <strong>{focusedMart.martName}</strong>
+          <span>{formatDistance(focusedMart.distanceMeters)} · {formatMoney(focusedMart.groupTotal)}</span>
+          <b>{result.selectedMart?.id === focusedMart.martId ? "최종 선정" : focusedMart.eligible ? "조건 통과 후보" : `제외 · ${focusedMart.exclusionReasons.join(" · ")}`}</b>
+        </div>
+      )}
       <div className="map-legend"><span><i className="winner" />최종 매칭</span><span><i className="eligible" />조건 통과</span><span><i className="excluded" />조건 제외</span></div>
     </section>
   );

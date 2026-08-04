@@ -12,6 +12,7 @@ import {
   type OrderItem,
   type OrderResult,
   type OrderUnit,
+  type RegionRecord,
   type StoredOrder,
 } from "./order.ts";
 import { getServerConfig } from "./server-config.ts";
@@ -102,6 +103,8 @@ export type CreatePendingOrderInput = {
   deliveryWindow: string;
   deliveryStart: string;
   deliveryEnd: string;
+  latitude?: number;
+  longitude?: number;
   items: OrderItem[];
 };
 
@@ -134,6 +137,21 @@ export function prepareDatabaseItems(items: OrderItem[]) {
   });
 }
 
+export function resolveOrderLocation(region: RegionRecord, latitude?: number, longitude?: number) {
+  if (latitude === undefined && longitude === undefined) {
+    return { latitude: region.latitude, longitude: region.longitude };
+  }
+  if (
+    !Number.isFinite(latitude)
+    || !Number.isFinite(longitude)
+    || (latitude as number) < -90
+    || (latitude as number) > 90
+    || (longitude as number) < -180
+    || (longitude as number) > 180
+  ) throw new Error("사용자 위치 좌표가 올바르지 않습니다.");
+  return { latitude: latitude as number, longitude: longitude as number };
+}
+
 export async function createPendingOrder(input: CreatePendingOrderInput, options: ServiceOptions = {}) {
   const { client, anonymousHash } = await serviceDependencies(input.anonymousId, options);
   const region = requireRegion(input.regionId);
@@ -141,14 +159,15 @@ export async function createPendingOrder(input: CreatePendingOrderInput, options
   if (start.getTime() <= Date.now()) throw new Error("이미 시작된 배송시간입니다. 다른 시간을 선택해 주세요.");
   const deliveryOption = deliveryOptionFromWindow(input.deliveryWindow);
   const preparedItems = prepareDatabaseItems(input.items);
+  const userLocation = resolveOrderLocation(region, input.latitude, input.longitude);
   const orderNumber = createOrderNumber();
 
   await client.rpc("create_pending_order", {
     p_order_number: orderNumber,
     p_anonymous_id: anonymousHash,
     p_area: region.id,
-    p_latitude: region.latitude,
-    p_longitude: region.longitude,
+    p_latitude: userLocation.latitude,
+    p_longitude: userLocation.longitude,
     p_delivery_slot: slot,
     p_delivery_option: deliveryOption,
     p_items: preparedItems,
