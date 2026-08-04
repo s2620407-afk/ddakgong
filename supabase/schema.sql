@@ -1,0 +1,3 @@
+-- 실제 MVP 스키마는 순서가 보장되는 마이그레이션 파일로 관리합니다.
+-- Supabase SQL Editor에서 아래 파일을 먼저 실행하세요.
+-- supabase/migrations/202608040001_actual_mvp.sql
