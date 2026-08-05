@@ -84,7 +84,14 @@ export type GroupDemand = {
   orderCount: number;
   deliveryHubId?: string | null;
   deadline?: string | null;
+  closesAt?: string | null;
   estimatedSavings?: number | null;
+  area?: string;
+  regionName?: string;
+  hubName?: string | null;
+  deliveryOption?: string;
+  deliverySlot?: string;
+  targetParticipants?: number | null;
 };
 
 export type MatchCandidate = {

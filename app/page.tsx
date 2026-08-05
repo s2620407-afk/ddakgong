@@ -78,6 +78,8 @@ export default function Home() {
   const [deliveryDestination, setDeliveryDestination] = useState("");
   const [foodCategory, setFoodCategory] = useState(foodCategories[0].name);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [groupsUpdatedAt, setGroupsUpdatedAt] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const restoredRef = useRef(false);
 
   const itemSummary = useMemo(
@@ -98,6 +100,7 @@ export default function Home() {
   }, [district, districtRegions, province]);
   const selectedRegion = useMemo(() => regions.find((candidate) => candidate.id === region) ?? null, [region]);
   const selectedDeliveryHub = useMemo(() => deliveryHubs.find((hub) => hub.id === deliveryHubId) ?? match?.deliveryHub ?? null, [deliveryHubId, deliveryHubs, match?.deliveryHub]);
+  const visibleGroups = useMemo(() => groups.filter((group) => !group.closesAt || remainingSeconds(group.closesAt, nowMs) >= 0).slice(0, 8), [groups, nowMs]);
 
   function restoreResult(result: OrderResult, nextStep: "matched" | "completed") {
     setMatch(result);
@@ -197,20 +200,6 @@ export default function Home() {
   }, [delivery, refreshVersion, region, serverStatus?.databaseConfigured]);
 
   useEffect(() => {
-    if (!region) {
-      const timer = window.setTimeout(() => {
-        setGroups([]);
-        setGroupNotice("지역을 선택하면 실제 공동수요를 확인할 수 있습니다.");
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-    if (!deliveryHubId) {
-      const timer = window.setTimeout(() => {
-        setGroups([]);
-        setGroupNotice("공동배송 수령지를 선택하면 함께 모이는 주문을 확인할 수 있습니다.");
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
     if (!serverStatus?.databaseConfigured) {
       const timer = window.setTimeout(() => {
         setGroups([]);
@@ -218,13 +207,17 @@ export default function Home() {
       }, 0);
       return () => window.clearTimeout(timer);
     }
-    const range = resolveDeliveryWindow(delivery);
-    const params = new URLSearchParams({ area: region, deliveryStart: range.start, deliveryEnd: range.end, deliveryHubId });
+    const params = new URLSearchParams({ scope: "live" });
+    if (region) params.set("area", region);
+    if (deliveryHubId) params.set("deliveryHubId", deliveryHubId);
+    const selectedOption = deliveries.find((option) => option.value === delivery)?.option;
+    if (region && selectedOption) params.set("deliveryOption", selectedOption);
     let cancelled = false;
     const loadGroups = () => requestJson<{ groups: GroupDemand[] }>(`/api/groups?${params}`)
       .then((payload) => {
         if (!cancelled) {
           setGroups(payload.groups);
+          setGroupsUpdatedAt(Date.now());
           setGroupNotice(payload.groups.length ? "" : "현재 모집 중인 주문이 없습니다.");
         }
       })
@@ -238,6 +231,11 @@ export default function Home() {
     const interval = window.setInterval(() => void loadGroups(), 5_000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [delivery, deliveryHubId, region, refreshVersion, serverStatus?.databaseConfigured]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     function handleStorage(event: StorageEvent) {
@@ -652,17 +650,18 @@ export default function Home() {
       </section>
 
       <section className="groups-section" id="groups">
-        <div className="section-heading"><h2>우리 동네에서 모이는 중</h2></div>
-        {groups.length ? (
+        <div className="section-heading"><div><h2>{region ? "우리 동네에서 모이는 중" : "지금 모이는 공동배송"}</h2><p>{region ? "선택한 지역과 가까운 공동수령지의 주문이에요" : "여러 지역에서 함께 주문을 모으고 있어요"}</p></div>{groupsUpdatedAt && <span>방금 업데이트 · {Math.max(0, Math.floor((nowMs - groupsUpdatedAt) / 1000))}초 전</span>}</div>
+        {visibleGroups.length ? (
           <div className="group-grid">
-            {groups.slice(0, 8).map((group) => (
-              <article className="group-card" key={`${group.productId ?? group.productName}-${group.baseUnit}`}>
-                <div className="group-card-head"><span className="food-icon" aria-hidden="true">{foodEmoji(group.productName)}</span><div><div className="group-badges"><em>{foodCategoryFor(group.productName)}</em><b>{deliveryBadge(delivery)} 배송</b></div><h3>{group.productName}</h3><span>{selectedDeliveryHub?.name ?? regions.find((option) => option.id === region)?.name} · 참여 {group.orderCount}건</span></div></div>
-                <div className="progress-label"><span>{formatDemand(group.currentQuantity, group.baseUnit)} 중 {group.targetQuantity === null ? "목표 미설정" : formatDemand(group.targetQuantity, group.baseUnit)}</span><b>{group.progressPercent === null ? "-" : `${group.progressPercent}%`}</b></div>
+            {visibleGroups.map((group) => { const seconds = remainingSeconds(group.closesAt ?? group.deadline, nowMs); const urgent = seconds > 0 && seconds <= 600; return (
+              <article className="group-card" key={`${group.area ?? region}-${group.deliveryHubId ?? "all"}-${group.productId ?? group.productName}-${group.baseUnit}-${group.deliverySlot ?? "slot"}`}>
+                <div className="group-card-head"><span className="food-icon" aria-hidden="true">{foodEmoji(group.productName)}</span><div><div className="group-badges"><em>{foodCategoryFor(group.productName)}</em><b>{deliveryOptionBadge(group.deliveryOption) || deliveryBadge(delivery)} 배송</b>{urgent && <strong>마감 임박</strong>}</div><h3>{group.productName}</h3><span>{group.regionName ?? selectedRegion?.name ?? "공동배송 지역"}</span><small>{group.hubName ?? selectedDeliveryHub?.name ?? "생활권 공동수령지"}</small></div></div>
+                <div className="participant-row"><span>현재 참여 <b>{group.orderCount}명</b></span><span>목표 <b>{group.targetParticipants ?? "-"}명</b></span></div>
+                <div className="progress-label"><span>현재 {formatDemand(group.currentQuantity, group.baseUnit)} · 목표 {group.targetQuantity === null ? "확인 중" : formatDemand(group.targetQuantity, group.baseUnit)}</span><b>{group.progressPercent === null ? "-" : `${group.progressPercent}%`}</b></div>
                 <div className="progress"><i style={{ width: `${group.progressPercent ?? 0}%` }} /></div>
-                <div className="group-meta"><span>마감까지 <strong>{formatTimeRemaining(group.deadline)}</strong></span><span>예상 절약 <strong>{group.estimatedSavings === null || group.estimatedSavings === undefined ? "매칭 후 계산" : formatMoney(group.estimatedSavings)}</strong></span></div>
+                <div className="group-meta"><span className={urgent ? "urgent" : ""}>{seconds <= 0 ? "모집 마감" : `마감까지 ${formatCountdown(seconds)}`}</span><span>예상 절약 <strong>{group.estimatedSavings === null || group.estimatedSavings === undefined ? "매칭 후 계산" : formatMoney(group.estimatedSavings)}</strong></span></div>
               </article>
-            ))}
+            ); })}
           </div>
         ) : <p className="notice">{groupNotice || "현재 모집 중인 주문이 없습니다."}</p>}
       </section>
@@ -729,13 +728,25 @@ function formatMoney(value: number | null) {
   return value === null ? "계산 불가" : `${money.format(value)}원`;
 }
 
-function formatTimeRemaining(value?: string | null) {
-  if (!value) return "배송 전";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "배송 전";
-  const remainingMinutes = Math.max(0, Math.floor((date.getTime() - Date.now()) / 60_000));
-  if (remainingMinutes < 60) return `${remainingMinutes}분`;
-  return `${Math.floor(remainingMinutes / 60)}시간 ${remainingMinutes % 60}분`;
+function remainingSeconds(value: string | null | undefined, nowMs: number) {
+  if (!value) return 0;
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? Math.max(0, Math.floor((timestamp - nowMs) / 1000)) : 0;
+}
+
+function formatCountdown(seconds: number) {
+  const safe = Math.max(0, seconds);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const remainder = safe % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
+function deliveryOptionBadge(option?: string) {
+  if (option === "05:00-08:00") return "새벽";
+  if (option === "09:00-12:00") return "오전";
+  if (option === "13:00-18:00") return "오후";
+  return "";
 }
 
 function formatDistance(value: number | null) {

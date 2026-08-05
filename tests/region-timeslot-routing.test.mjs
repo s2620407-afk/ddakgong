@@ -38,7 +38,7 @@ test("화면은 시간대·5초 실제 조회·예상 경로를 표시하고 마
   for (const text of ["새벽 배송", "05:00~08:00", "오전 배송", "09:00~12:00", "오후 배송", "13:00~18:00", "같은 지역과 같은 배송 시간대의 주문끼리 묶입니다"]) assert.match(page, new RegExp(text));
   assert.match(page, /다익스트라 기반 예상 최단거리/);
   assert.match(page, /실제 도로 내비게이션 경로가 아닙니다/);
-  assert.match(page, /groups\.slice\(0, 8\)/);
+  assert.match(page, /visibleGroups\.map/);
   assert.match(page, /5_000/);
   assert.match(matching, /if \(a\.eligible !== b\.eligible\).*a\.groupTotal !== b\.groupTotal/s);
   for (const product of ["사과", "바나나", "딸기", "토마토", "감자", "양파", "계란"]) assert.match(seed, new RegExp(product));

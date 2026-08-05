@@ -17,6 +17,7 @@ import {
 } from "./order.ts";
 import { getServerConfig } from "./server-config.ts";
 import { createSupabaseRestClient, hashAnonymousId, type SupabaseRestClient } from "./supabase-rest.ts";
+import { NATIONWIDE_REGIONS } from "./regions.ts";
 
 type DbUserRow = {
   id: string;
@@ -58,6 +59,7 @@ type DbGroupRow = {
   current_quantity: number | string;
   participant_count: number;
   status: "collecting" | "ready" | "cancelled";
+  created_at: string;
   updated_at: string;
 };
 
@@ -251,7 +253,7 @@ export async function listDatabaseGroups(area: string, deliveryStart: string, de
   requireRegion(area);
   const { slot } = validateDeliverySlot(deliveryStart, deliveryEnd);
   const groupQuery: Record<string, string> = {
-    select: "id,product_name,unit,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,target_quantity,current_quantity,participant_count,status,updated_at",
+    select: "id,product_name,unit,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,target_quantity,current_quantity,participant_count,status,created_at,updated_at",
     area: `eq.${area}`,
     delivery_slot: `eq.${slot}`,
     status: "in.(collecting,ready)",
@@ -274,8 +276,90 @@ export async function listDatabaseGroups(area: string, deliveryStart: string, de
     const estimatedSavings = unitPrices.length > 1
       ? Math.max(0, Math.round((Math.max(...unitPrices) - Math.min(...unitPrices)) * demand.currentQuantity))
       : null;
-    return { ...demand, deadline: row.delivery_slot.split("/")[0] ?? null, estimatedSavings };
+    const closesAt = stableGroupClosesAt(row.created_at);
+    return { ...demand, deadline: closesAt, closesAt, estimatedSavings };
   });
+}
+
+export async function listLiveDatabaseGroups(input: {
+  area?: string;
+  deliveryHubId?: string;
+  deliveryOption?: string;
+  limit?: number;
+} = {}, client = createSupabaseRestClient()) {
+  if (input.area) requireRegion(input.area);
+  const groupQuery: Record<string, string> = {
+    select: "id,product_name,unit,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,target_quantity,current_quantity,participant_count,status,created_at,updated_at",
+    status: "in.(collecting,ready)",
+    order: "updated_at.desc",
+    limit: "100",
+  };
+  const [rows, prices, hubs] = await Promise.all([
+    client.select<DbGroupRow[]>("group_orders", groupQuery),
+    client.select<DbMartProductRow[]>("mart_products", {
+      select: "product_name,price_per_unit,price_unit,stock_quantity,portion_unit,unit",
+    }),
+    client.select<DbDeliveryHubRow[]>("delivery_hubs", {
+      select: "id,region_code,name,hub_type,university_name,residential_name,address_label,latitude,longitude,delivery_slots,active",
+      active: "eq.true",
+    }),
+  ]);
+  const now = Date.now();
+  const selectedRegion = NATIONWIDE_REGIONS.find((region) => region.id === input.area);
+  const hubById = new Map(hubs.map((hub) => [hub.id, hub]));
+  const ranked = rows
+    .map((row) => ({ row, closesAt: stableGroupClosesAt(row.created_at) }))
+    .filter(({ row, closesAt }) => {
+      const timestamp = new Date(closesAt).getTime();
+      return Number.isFinite(timestamp)
+        && timestamp > now
+        && (!input.deliveryOption || row.delivery_option === input.deliveryOption);
+    })
+    .sort((left, right) => {
+      const rank = (row: DbGroupRow) => {
+        if (input.deliveryHubId && row.delivery_hub_id === input.deliveryHubId) return 0;
+        if (input.area && row.area === input.area) return 1;
+        const region = NATIONWIDE_REGIONS.find((candidate) => candidate.id === row.area);
+        if (selectedRegion && region?.province === selectedRegion.province && region.district === selectedRegion.district) return 2;
+        if (selectedRegion && region?.province === selectedRegion.province) return 3;
+        return 4;
+      };
+      return rank(left.row) - rank(right.row)
+        || new Date(left.closesAt).getTime() - new Date(right.closesAt).getTime()
+        || right.row.updated_at.localeCompare(left.row.updated_at);
+    });
+  const uniqueProducts = new Set<string>();
+  const result: GroupDemand[] = [];
+  for (const { row, closesAt } of ranked) {
+    const key = `${row.product_name}::${row.unit}`;
+    if (uniqueProducts.has(key)) continue;
+    uniqueProducts.add(key);
+    const demand = groupRowToDemand(row);
+    const unitPrices = prices
+      .filter((price) => price.product_name === row.product_name && price.unit === row.unit)
+      .map((price) => toNumber(price.price_per_unit) / toNumber(price.price_unit));
+    const estimatedSavings = unitPrices.length > 1
+      ? Math.max(0, Math.round((Math.max(...unitPrices) - Math.min(...unitPrices)) * demand.currentQuantity))
+      : null;
+    const averageQuantity = demand.orderCount > 0 ? demand.currentQuantity / demand.orderCount : 1;
+    const region = NATIONWIDE_REGIONS.find((candidate) => candidate.id === row.area);
+    result.push({
+      ...demand,
+      area: row.area,
+      regionName: region?.name ?? LOCAL_REGIONS.find((candidate) => candidate.id === row.area)?.displayName ?? row.area,
+      hubName: row.delivery_hub_id ? hubById.get(row.delivery_hub_id)?.name ?? null : null,
+      deliveryOption: row.delivery_option,
+      deliverySlot: row.delivery_slot,
+      deadline: closesAt,
+      closesAt,
+      estimatedSavings,
+      targetParticipants: demand.targetQuantity === null
+        ? null
+        : Math.max(demand.orderCount, Math.ceil(demand.targetQuantity / Math.max(averageQuantity, 1))),
+    });
+    if (result.length >= Math.min(8, Math.max(1, input.limit ?? 8))) break;
+  }
+  return result;
 }
 
 export async function listDeliveryHubs(regionId: string, deliveryOption: string, client = createSupabaseRestClient()) {
@@ -386,7 +470,7 @@ async function computeOrderContext(orderNumber: string, anonymousHash: string, c
     order: "created_at.asc",
   };
   const groupQuery: Record<string, string> = {
-    select: "id,product_name,unit,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,target_quantity,current_quantity,participant_count,status,updated_at",
+    select: "id,product_name,unit,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,target_quantity,current_quantity,participant_count,status,created_at,updated_at",
     area: `eq.${ownFirst.area}`,
     delivery_slot: `eq.${ownFirst.delivery_slot}`,
     delivery_hub_id: `eq.${ownFirst.delivery_hub_id}`,
@@ -579,6 +663,12 @@ function toNumber(value: number | string) {
   const number = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(number)) throw new Error("DB 숫자 데이터 형식이 올바르지 않습니다.");
   return number;
+}
+
+function stableGroupClosesAt(createdAt: string) {
+  const created = new Date(createdAt);
+  if (!Number.isFinite(created.getTime())) return "";
+  return new Date(created.getTime() + 24 * 60 * 60 * 1000).toISOString();
 }
 
 function createOrderNumber() {

@@ -121,6 +121,7 @@ begin
   ) values
     ('DG-VIDEO-DEMO01', '70000000-0000-4000-8000-000000000001', '부사 사과', 2, '개', 2, '개', 20, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO01', '70000000-0000-4000-8000-000000000001', '신선 우유', 1, '팩', 1, '팩', 10, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
+    ('DG-VIDEO-DEMO01', '70000000-0000-4000-8000-000000000001', '햇감자', 1000, 'g', 1, 'kg', 5000, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO02', '70000000-0000-4000-8000-000000000002', '부사 사과', 3, '개', 3, '개', 20, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO02', '70000000-0000-4000-8000-000000000002', '무항생제 계란', 6, '개', 6, '개', 30, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO03', '70000000-0000-4000-8000-000000000003', '부사 사과', 2, '개', 2, '개', 20, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
@@ -131,11 +132,28 @@ begin
     ('DG-VIDEO-DEMO05', '70000000-0000-4000-8000-000000000005', '국산 양파', 500, 'g', 500, 'g', 5000, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO06', '70000000-0000-4000-8000-000000000006', '신선 우유', 1, '팩', 1, '팩', 10, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO06', '70000000-0000-4000-8000-000000000006', '무항생제 계란', 6, '개', 6, '개', 30, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
-    ('DG-VIDEO-DEMO06', '70000000-0000-4000-8000-000000000006', '완숙 토마토', 500, 'g', 500, 'g', 5000, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO07', '70000000-0000-4000-8000-000000000007', '바나나', 4, '개', 4, '개', 20, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO07', '70000000-0000-4000-8000-000000000007', '무항생제 계란', 6, '개', 6, '개', 30, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
     ('DG-VIDEO-DEMO08', '70000000-0000-4000-8000-000000000008', '국산 양파', 500, 'g', 500, 'g', 5000, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
-    ('DG-VIDEO-DEMO08', '70000000-0000-4000-8000-000000000008', '딸기', 1, '팩', 1, '팩', 10, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed');
+    ('DG-VIDEO-DEMO08', '70000000-0000-4000-8000-000000000008', '딸기', 1, '팩', 1, '팩', 10, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed'),
+    ('DG-VIDEO-DEMO08', '70000000-0000-4000-8000-000000000008', '라면', 5, '봉', 5, '봉', 20, 'yongin-kyunghee', v_slot, '13:00-18:00', v_hub, '', 'confirmed');
 end $$;
+
+-- 영상용 공동수요의 마감 기준은 seed 실행 시각으로 한 번만 고정됩니다.
+-- 화면 새로고침은 이 값을 바꾸지 않으며 서버가 created_at + 24시간으로 closes_at을 계산합니다.
+update public.group_orders as grouped
+set created_at = now(), updated_at = now()
+where grouped.area = 'yongin-kyunghee'
+  and grouped.delivery_hub_id = md5('campus:kyunghee-international')::uuid
+  and exists (
+    select 1
+    from public.orders as demo_order
+    where demo_order.order_number like 'DG-VIDEO-DEMO%'
+      and demo_order.product_name = grouped.product_name
+      and demo_order.unit = grouped.unit
+      and demo_order.area = grouped.area
+      and demo_order.delivery_slot = grouped.delivery_slot
+      and demo_order.delivery_hub_id = grouped.delivery_hub_id
+  );
 
 commit;
