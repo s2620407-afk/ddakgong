@@ -137,12 +137,25 @@ input:focus {
   transition: color .16s, border-color .16s, background .16s;
 }
 .quick-examples button:hover { border-color: #ffc4b6; background: var(--coral-soft); color: var(--coral-dark); }
+.location-picker { display: grid; gap: 10px; margin-top: 14px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: #fafaf7; }
+.location-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.location-summary span { color: var(--muted); font-size: 10px; }
+.location-summary strong { color: var(--text); font-size: 12px; }
+.location-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.location-actions button,
+.region-list button { min-height: 36px; padding: 0 10px; border: 1px solid #eee5de; border-radius: 8px; background: white; color: #625d58; font-size: 11px; font-weight: 650; }
+.location-actions button:first-child { border-color: #ffd1c6; background: var(--coral-soft); color: var(--coral-dark); }
+.location-actions button:disabled { cursor: wait; opacity: .65; }
+.region-list { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 9px; border-top: 1px solid var(--line); }
+.region-list > span { width: 100%; color: var(--muted); font-size: 9px; }
+.region-list button.selected { border-color: var(--coral); background: var(--coral-soft); color: var(--coral-dark); }
 .two-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
   margin-top: 14px;
 }
+.two-fields.delivery-field { grid-template-columns: 1fr; }
 .select-wrap { position: relative; }
 select,
 input {

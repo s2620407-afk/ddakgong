@@ -3,6 +3,7 @@
 import { FormEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import {
   fallbackParse,
+  haversineDistanceMeters,
   resolveDeliveryWindow,
   type GroupDemand,
   type MatchCandidate,
@@ -46,8 +47,8 @@ type OrderHistoryEntry = {
 };
 
 export default function Home() {
-  const [text, setText] = useState("양파 500g, 감자 2개 필요해");
-  const [region, setRegion] = useState("seongsu-1ga");
+  const [text, setText] = useState("");
+  const [region, setRegion] = useState("");
   const [delivery, setDelivery] = useState("오늘 20:00 - 22:00");
   const [items, setItems] = useState<OrderItem[]>([]);
   const [groups, setGroups] = useState<GroupDemand[]>([]);
@@ -61,7 +62,8 @@ export default function Home() {
   const [userOrders, setUserOrders] = useState<OrderHistoryEntry[]>([]);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [liveLocation, setLiveLocation] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [locationMode, setLocationMode] = useState<"requesting" | "live" | "demo">("requesting");
+  const [locationMode, setLocationMode] = useState<"requesting" | "live" | "demo">("demo");
+  const [showRegionList, setShowRegionList] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const restoredRef = useRef(false);
 
@@ -105,24 +107,6 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (!navigator.geolocation) {
-      const timer = window.setTimeout(() => setLocationMode("demo"), 0);
-      return () => window.clearTimeout(timer);
-    }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setLiveLocation({ latitude: coords.latitude, longitude: coords.longitude });
-        setLocationMode("live");
-      },
-      () => {
-        setLiveLocation(null);
-        setLocationMode("demo");
-      },
-      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300_000 },
-    );
-  }, []);
-
-  useEffect(() => {
     let userId = window.localStorage.getItem(LOCAL_ANONYMOUS_ID_KEY);
     if (!userId) {
       userId = crypto.randomUUID();
@@ -152,6 +136,13 @@ export default function Home() {
   }, [anonymousId, refreshVersion, serverStatus?.databaseConfigured]);
 
   useEffect(() => {
+    if (!region) {
+      const timer = window.setTimeout(() => {
+        setGroups([]);
+        setGroupNotice("지역을 선택하면 실제 공동수요를 확인할 수 있습니다.");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
     if (!serverStatus?.databaseConfigured) {
       const timer = window.setTimeout(() => {
         setGroups([]);
@@ -192,6 +183,10 @@ export default function Home() {
 
   async function analyzeOrder(event?: FormEvent) {
     event?.preventDefault();
+    if (!region) {
+      setNotice("지역을 선택해주세요.");
+      return;
+    }
     if (!text.trim()) {
       setNotice("필요한 식재료와 수량을 입력해 주세요.");
       return;
@@ -228,9 +223,43 @@ export default function Home() {
     setParseMode("direct");
   }
 
+  function useCurrentLocation() {
+    if (!navigator.geolocation) {
+      setLocationMode("demo");
+      setShowRegionList(true);
+      setNotice("현재 위치를 사용할 수 없어 직접 지역 선택을 열었습니다.");
+      return;
+    }
+    setLocationMode("requesting");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const location = { latitude: coords.latitude, longitude: coords.longitude };
+        const nearest = regions.reduce((best, candidate) => (
+          haversineDistanceMeters(location, candidate) < haversineDistanceMeters(location, best) ? candidate : best
+        ));
+        setLiveLocation(location);
+        setLocationMode("live");
+        setRegion(nearest.id);
+        setShowRegionList(false);
+        setNotice(`현재 위치와 가장 가까운 지원 지역인 ${nearest.name}을 선택했습니다.`);
+      },
+      () => {
+        setLiveLocation(null);
+        setLocationMode("demo");
+        setShowRegionList(true);
+        setNotice("위치 권한을 사용할 수 없어 직접 지역 선택을 열었습니다.");
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300_000 },
+    );
+  }
+
   async function saveAndMatchOrder() {
     if (!anonymousId) {
       setNotice("사용자 식별값을 준비하고 있습니다. 잠시 후 다시 시도해 주세요.");
+      return;
+    }
+    if (!region) {
+      setNotice("지역을 선택해주세요.");
       return;
     }
     if (!items.length || items.some((item) => !item.name.trim() || item.quantity <= 0)) {
@@ -375,15 +404,27 @@ export default function Home() {
             <form onSubmit={analyzeOrder}>
               <label className="sr-only" htmlFor="order-text">사고 싶은 재료와 수량</label>
               <div className="textarea-wrap">
-                <textarea id="order-text" value={text} onChange={(event) => setText(event.target.value)} placeholder="예: 양파 500g, 감자 2개 필요해" maxLength={500} />
+                <textarea id="order-text" value={text} onChange={(event) => setText(event.target.value)} placeholder="예) 양파 500g이랑 감자 2개 필요해요" maxLength={500} />
               </div>
               <div className="quick-examples" aria-label="자주 쓰는 주문 예시">
                 {["양파 500g", "계란 6개", "감자 1kg"].map((example) => (
                   <button type="button" key={example} onClick={() => setText(example)}>{example}</button>
                 ))}
               </div>
-              <div className="two-fields">
-                <label><span className="sr-only">지역</span><div className="select-wrap"><select aria-label="지역" value={region} onChange={(event) => setRegion(event.target.value)}>{regions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></div></label>
+              <div className="location-picker">
+                <div className="location-summary"><span>주문 지역</span><strong>{regions.find((candidate) => candidate.id === region)?.name ?? "지역을 선택해주세요"}</strong></div>
+                <div className="location-actions">
+                  <button type="button" onClick={useCurrentLocation} disabled={locationMode === "requesting"}>{locationMode === "requesting" ? "위치 확인 중…" : "현재 위치 사용"}</button>
+                  <button type="button" onClick={() => setShowRegionList((visible) => !visible)}>직접 지역 선택</button>
+                </div>
+                {showRegionList && (
+                  <div className="region-list" aria-label="서울 주요 지역">
+                    <span>서울 주요 지역</span>
+                    {regions.map((option) => <button type="button" className={region === option.id ? "selected" : ""} key={option.id} onClick={() => { setRegion(option.id); setLiveLocation(null); setLocationMode("demo"); setShowRegionList(false); setNotice(""); }}>{option.name}</button>)}
+                  </div>
+                )}
+              </div>
+              <div className="two-fields delivery-field">
                 <label><span className="sr-only">배송 시간</span><div className="select-wrap"><select aria-label="배송 시간" value={delivery} onChange={(event) => setDelivery(event.target.value)}>{deliveries.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div></label>
               </div>
               {notice && <p className="notice">{notice}</p>}
