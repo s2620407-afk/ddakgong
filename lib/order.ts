@@ -105,6 +105,8 @@ export type MatchCandidate = {
   groupProductTotal: number | null;
   deliveryFee: number | null;
   groupTotal: number | null;
+  distanceCost: number | null;
+  matchingCost: number | null;
 };
 
 export type MatchComputation = {
@@ -297,6 +299,29 @@ export function haversineDistanceMeters(
   return earthRadiusMeters * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+export const DISTANCE_COST_PER_KM = 500;
+
+export function calculateMartMatchingCost(input: {
+  distanceMeters: number | null;
+  productAmount: number | null;
+  deliveryFee: number | null;
+  inventoryAvailable: boolean;
+}) {
+  if (
+    !input.inventoryAvailable
+    || input.distanceMeters === null
+    || input.productAmount === null
+    || input.deliveryFee === null
+  ) return null;
+  const distanceCost = Math.round((input.distanceMeters / 1000) * DISTANCE_COST_PER_KM);
+  return {
+    productCost: Math.round(input.productAmount),
+    deliveryCost: Math.round(input.deliveryFee),
+    distanceCost,
+    totalCost: Math.round(input.productAmount + input.deliveryFee + distanceCost),
+  };
+}
+
 export function matchMarts(input: {
   region: RegionRecord;
   deliveryWindow: string;
@@ -366,6 +391,12 @@ export function matchMarts(input: {
     if (!deliveryTimeOk) exclusionReasons.push("선택 시간 배송 불가");
     if (!minimumOrderOk) exclusionReasons.push("마트 최소 주문금액 미달");
     const eligible = withinRadius && inventoryOk && splitOk && deliveryRegionOk && deliveryHubOk && deliveryTimeOk && minimumOrderOk;
+    const cost = eligible ? calculateMartMatchingCost({
+      distanceMeters: distance,
+      productAmount: groupProductTotal,
+      deliveryFee,
+      inventoryAvailable: inventoryOk,
+    }) : null;
 
     return {
       martId: mart.id,
@@ -385,9 +416,12 @@ export function matchMarts(input: {
       groupProductTotal: groupProductTotal === null ? null : Math.round(groupProductTotal),
       deliveryFee,
       groupTotal,
+      distanceCost: cost?.distanceCost ?? null,
+      matchingCost: cost?.totalCost ?? null,
     };
   }).sort((a, b) => {
     if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+    if (a.matchingCost !== b.matchingCost) return (a.matchingCost ?? Number.MAX_SAFE_INTEGER) - (b.matchingCost ?? Number.MAX_SAFE_INTEGER);
     if (a.groupTotal !== b.groupTotal) return (a.groupTotal ?? Number.MAX_SAFE_INTEGER) - (b.groupTotal ?? Number.MAX_SAFE_INTEGER);
     return (a.distanceMeters ?? Number.MAX_SAFE_INTEGER) - (b.distanceMeters ?? Number.MAX_SAFE_INTEGER);
   });
@@ -422,7 +456,7 @@ export function matchMarts(input: {
       ? { id: winner.martId, name: winner.martName, distanceMeters: winner.distanceMeters }
       : null,
     selectionReason: winner
-      ? `반경 2km, 재고, 소분, 배송조건을 통과한 ${eligibleCount}곳 중 공동주문 예상금액이 가장 낮습니다.`
+      ? `반경 2km, 재고, 소분, 배송조건을 통과한 ${eligibleCount}곳 중 상품가격·배달비·거리 환산비용을 합친 매칭 비용 ${winner.matchingCost?.toLocaleString("ko-KR")}원이 가장 낮습니다.`
       : "반경 2km, 재고, 소분, 배송조건을 모두 충족하는 마트가 없습니다.",
     candidates,
     groups,

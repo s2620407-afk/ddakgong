@@ -16,6 +16,7 @@ import {
 } from "../lib/local-order-store.ts";
 import {
   aggregateDemand,
+  calculateMartMatchingCost,
   fallbackParse,
   haversineDistanceMeters,
   matchMarts,
@@ -52,8 +53,47 @@ test("2km·재고·소분·배송조건을 적용해 최저가 마트를 선정�
   assert.equal(result.selectedMart?.name, "로컬 성수마켓");
   assert.equal(result.candidates.find((candidate) => candidate.martName === "로컬 서울숲마트")?.splitOk, false);
   assert.equal(result.candidates.find((candidate) => candidate.martName === "로컬 자양식자재")?.deliveryRegionOk, false);
-  assert.match(result.selectionReason, /공동주문 예상금액이 가장 낮습니다/);
+  assert.match(result.selectionReason, /상품가격·배달비·거리 환산비용/);
   assert.ok((result.personalTotal ?? 0) > 0);
+});
+
+test("비용 함수는 가격·배달비·거리를 원화 기준으로 합치고 재고 부족을 매칭 불가로 처리한다", () => {
+  assert.deepEqual(calculateMartMatchingCost({
+    distanceMeters: 1200,
+    productAmount: 5000,
+    deliveryFee: 1500,
+    inventoryAvailable: true,
+  }), {
+    productCost: 5000,
+    deliveryCost: 1500,
+    distanceCost: 600,
+    totalCost: 7100,
+  });
+  assert.equal(calculateMartMatchingCost({
+    distanceMeters: 100,
+    productAmount: 1000,
+    deliveryFee: 0,
+    inventoryAvailable: false,
+  }), null);
+});
+
+test("원상품 합계가 조금 저렴해도 거리 환산비용이 크면 더 가까운 마트를 선정한다", () => {
+  const items = normalizeOrderItems([{ id: "onion", name: "양파", quantity: 500, unit: "g" }], LOCAL_PRODUCTS);
+  const base = {
+    deliveryRegions: [LOCAL_REGIONS[0].id], deliveryWindows: ["20:00-22:00"],
+    freeDeliveryThreshold: 0, minimumOrder: 0,
+    inventories: [{ productId: "onion", productName: "국산 양파", stockQuantity: 10000, unit: "g", splitUnit: 100, priceQuantity: 100, unitPrice: 200 }],
+  };
+  const result = matchMarts({
+    region: LOCAL_REGIONS[0], deliveryWindow: "20:00-22:00", orders: [{ id: "current", items }],
+    products: LOCAL_PRODUCTS, currentOrderId: "current",
+    marts: [
+      { ...base, id: "near", name: "가까운 마트", latitude: LOCAL_REGIONS[0].latitude, longitude: LOCAL_REGIONS[0].longitude, deliveryFee: 500 },
+      { ...base, id: "far", name: "먼 마트", latitude: LOCAL_REGIONS[0].latitude + 0.017, longitude: LOCAL_REGIONS[0].longitude, deliveryFee: 0 },
+    ],
+  });
+  assert.equal(result.selectedMart?.id, "near");
+  assert.ok((result.candidates[0].matchingCost ?? 0) < (result.candidates[1].matchingCost ?? 0));
 });
 
 test("2km 밖 또는 재고가 부족한 마트는 제외 이유를 반환한다", () => {
