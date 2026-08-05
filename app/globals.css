@@ -187,6 +187,25 @@ input:focus {
 .timeslot-picker button > em { padding: 3px 5px; border-radius: 999px; background: #eeece7; color: var(--sub); font-size: 7px; font-style: normal; font-weight: 750; }
 .timeslot-picker button.selected { border-color: var(--coral); background: var(--coral-soft); box-shadow: 0 0 0 2px rgba(255,101,66,.08); }
 .timeslot-picker button.selected > em { background: var(--coral); color: white; }
+.timeslot-picker button:disabled { cursor: not-allowed; opacity: .48; }
+.hub-picker { display: grid; gap: 9px; margin-top: 14px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: #fffefa; }
+.hub-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hub-picker-heading > div { display: grid; gap: 2px; }
+.hub-picker-heading strong { font-size: 11px; }
+.hub-picker-heading span { color: var(--muted); font-size: 8px; }
+.hub-picker-heading > em { padding: 4px 7px; border-radius: 999px; background: var(--sage-soft); color: #617361; font-size: 7px; font-style: normal; font-weight: 800; }
+.hub-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 270px; overflow-y: auto; overscroll-behavior: contain; }
+.hub-list > button { min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: white; color: var(--text); text-align: left; }
+.hub-list > button > i { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; background: #f5f2ec; font-size: 11px; font-style: normal; }
+.hub-list > button > span { min-width: 0; display: grid; gap: 3px; }
+.hub-list strong { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.hub-list small { color: var(--muted); font-size: 7px; line-height: 1.4; }
+.hub-list em { color: #617361; font-size: 7px; font-style: normal; }
+.hub-list > button.selected { border-color: var(--coral); background: var(--coral-soft); box-shadow: inset 0 0 0 1px rgba(255,101,66,.08); }
+.hub-list > button.selected > i { background: var(--coral); color: white; }
+.custom-destination { display: grid; gap: 5px; }
+.custom-destination span { color: var(--muted); font-size: 8px; }
+.custom-destination input { height: 40px; background: white; }
 .select-wrap { position: relative; }
 select,
 input {
@@ -438,6 +457,14 @@ input {
 .delivery-note div { display: grid; gap: 2px; }
 .delivery-note span { color: var(--muted); font-size: 8px; }
 .delivery-note strong { font-size: 10px; }
+.hub-receipt { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid #dfe9dc; border-radius: 11px; background: var(--sage-soft); text-align: left; }
+.hub-receipt > span { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: white; font-size: 17px; }
+.hub-receipt > div { min-width: 0; display: grid; gap: 2px; }
+.hub-receipt small { color: var(--muted); font-size: 7px; }
+.hub-receipt strong { font-size: 10px; }
+.hub-receipt p { margin: 0; color: #617361; font-size: 8px; }
+.hub-receipt em { color: #567056; font-size: 7px; font-style: normal; }
+.hub-receipt > b { color: #567056; font-size: 8px; white-space: nowrap; }
 .match-panel .primary-button { margin-top: 13px; }
 .order-id { display: block; margin-top: 8px; color: #a3a8a3; font-size: 8px; }
 
@@ -549,7 +576,7 @@ input {
 .candidate-main strong { font-size: 11px; }
 .candidate-main small { color: var(--muted); font-size: 8px; }
 .candidate-main > b { color: var(--coral-dark); font-size: 10px; }
-.candidate-badge { min-width: 34px; padding: 5px 6px; border-radius: 7px; text-align: center; font-size: 8px; font-weight: 800; }
+.candidate-badge { min-width: 34px; padding: 5px 6px; border-radius: 7px; text-align: center; font-size: 8px; font-weight: 800; white-space: nowrap; }
 .candidate-badge.eligible { background: var(--sage-soft); color: #567056; }
 .candidate-badge.excluded { background: #f0eeea; color: #7b807c; }
 .condition-grid { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
@@ -582,6 +609,9 @@ input {
   .intro-copy p { font-size: 13px; }
   .order-card { padding: 18px; }
   .timeslot-picker { grid-template-columns: 1fr; }
+  .hub-list { grid-template-columns: 1fr; max-height: 250px; }
+  .hub-receipt { grid-template-columns: auto 1fr; }
+  .hub-receipt > b { grid-column: 2; }
   .two-fields { grid-template-columns: 1fr; gap: 9px; }
   .region-columns { grid-template-columns: 1fr; }
   .region-column > div { max-height: 180px; }

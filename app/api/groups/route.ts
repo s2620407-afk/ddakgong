@@ -7,7 +7,8 @@ export async function GET(request: Request) {
     const area = searchParams.get("area") ?? "";
     const deliveryStart = searchParams.get("deliveryStart") ?? "";
     const deliveryEnd = searchParams.get("deliveryEnd") ?? "";
-    const groups = await listDatabaseGroups(area, deliveryStart, deliveryEnd);
+    const deliveryHubId = searchParams.get("deliveryHubId") ?? "";
+    const groups = await listDatabaseGroups(area, deliveryStart, deliveryEnd, deliveryHubId);
     return noStoreJson({ groups });
   } catch (error) {
     return apiErrorResponse(error);

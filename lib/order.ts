@@ -37,6 +37,19 @@ export type RegionRecord = {
   longitude: number;
 };
 
+export type DeliveryHub = {
+  id: string;
+  regionCode: string;
+  name: string;
+  hubType: "campus" | "dormitory" | "apartment" | "neighborhood";
+  organizationName: string | null;
+  addressLabel: string;
+  latitude: number;
+  longitude: number;
+  deliverySlots: string[];
+  currentOrderCount: number;
+};
+
 export type MartInventoryRecord = {
   productId: string | null;
   productName: string;
@@ -53,6 +66,7 @@ export type MartRecord = {
   latitude: number | null;
   longitude: number | null;
   deliveryRegions: string[];
+  deliveryHubIds?: string[];
   deliveryWindows: string[];
   deliveryFee: number;
   freeDeliveryThreshold: number;
@@ -68,6 +82,7 @@ export type GroupDemand = {
   targetQuantity: number | null;
   progressPercent: number | null;
   orderCount: number;
+  deliveryHubId?: string | null;
   deadline?: string | null;
   estimatedSavings?: number | null;
 };
@@ -82,6 +97,7 @@ export type MatchCandidate = {
   inventoryOk: boolean;
   splitOk: boolean;
   deliveryRegionOk: boolean;
+  deliveryHubOk: boolean;
   deliveryTimeOk: boolean;
   minimumOrderOk: boolean;
   eligible: boolean;
@@ -111,6 +127,8 @@ export type OrderResult = MatchComputation & {
   regionId: string;
   regionName: string;
   deliveryLabel: string;
+  deliveryHub?: DeliveryHub;
+  deliveryDestination?: string | null;
   dataMode: DataMode;
   persisted: boolean;
   userLocation?: { latitude: number; longitude: number };
@@ -213,7 +231,8 @@ export function normalizeOrderItems(items: OrderItem[], products: ProductRecord[
     const productName = canonicalizeName(item.name);
     const product = products.find((candidate) => candidate.canonicalName === productName) ?? null;
     const convertsPiecesToWeight = item.unit === "개" && product?.baseUnit === "g" && product.gramsPerPiece;
-    const baseUnit = item.unit === "kg" || item.unit === "g" || convertsPiecesToWeight ? "g" : item.unit;
+    const convertsPieceToPack = item.unit === "개" && product?.baseUnit === "팩";
+    const baseUnit = item.unit === "kg" || item.unit === "g" || convertsPiecesToWeight ? "g" : convertsPieceToPack ? "팩" : item.unit;
     const quantityBase = item.unit === "kg"
       ? item.quantity * 1000
       : convertsPiecesToWeight
@@ -285,6 +304,7 @@ export function matchMarts(input: {
   products: ProductRecord[];
   marts: MartRecord[];
   currentOrderId: string;
+  deliveryHubId?: string;
 }): MatchComputation {
   const groups = aggregateDemand(input.orders, input.products);
   const orderQuantities = new Map<string, number[]>();
@@ -304,6 +324,7 @@ export function matchMarts(input: {
       : haversineDistanceMeters(input.region, { latitude: mart.latitude, longitude: mart.longitude });
     const withinRadius = distance !== null && distance <= 2000;
     const deliveryRegionOk = mart.deliveryRegions.includes(input.region.id);
+    const deliveryHubOk = !input.deliveryHubId || (mart.deliveryHubIds ?? []).includes(input.deliveryHubId);
     const deliveryTimeOk = mart.deliveryWindows.includes(input.deliveryWindow);
     let inventoryOk = true;
     let splitOk = true;
@@ -341,9 +362,10 @@ export function matchMarts(input: {
     if (!inventoryOk) exclusionReasons.push("공동수요 공급 재고 부족");
     if (!splitOk) exclusionReasons.push("사용자별 주문량 소분 불가");
     if (!deliveryRegionOk) exclusionReasons.push("선택 지역 배송 불가");
+    if (!deliveryHubOk) exclusionReasons.push("선택 공동수령지 배송 불가");
     if (!deliveryTimeOk) exclusionReasons.push("선택 시간 배송 불가");
     if (!minimumOrderOk) exclusionReasons.push("마트 최소 주문금액 미달");
-    const eligible = withinRadius && inventoryOk && splitOk && deliveryRegionOk && deliveryTimeOk && minimumOrderOk;
+    const eligible = withinRadius && inventoryOk && splitOk && deliveryRegionOk && deliveryHubOk && deliveryTimeOk && minimumOrderOk;
 
     return {
       martId: mart.id,
@@ -355,6 +377,7 @@ export function matchMarts(input: {
       inventoryOk,
       splitOk,
       deliveryRegionOk,
+      deliveryHubOk,
       deliveryTimeOk,
       minimumOrderOk,
       eligible,

@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   fallbackParse,
   resolveDeliveryWindow,
+  type DeliveryHub,
   type GroupDemand,
   type OrderItem,
   type OrderResult,
@@ -17,9 +18,9 @@ import { LeafletMap } from "./components/leaflet-map";
 const regions = NATIONWIDE_REGIONS;
 
 const deliveries = [
-  { value: "내일 05:00 - 08:00", label: "새벽 배송", badge: "새벽", icon: "🌙", description: "05:00~08:00 · 이른 아침 문 앞 도착" },
-  { value: "내일 09:00 - 12:00", label: "오전 배송", badge: "오전", icon: "☀️", description: "09:00~12:00 · 오전 중 공동배송" },
-  { value: "내일 13:00 - 18:00", label: "오후 배송", badge: "오후", icon: "🌤️", description: "13:00~18:00 · 오후 시간 공동배송" },
+  { value: "내일 05:00 - 08:00", option: "05:00-08:00", label: "새벽 배송", badge: "새벽", icon: "🌙", description: "05:00~08:00 · 이른 아침 문 앞 도착" },
+  { value: "내일 09:00 - 12:00", option: "09:00-12:00", label: "오전 배송", badge: "오전", icon: "☀️", description: "09:00~12:00 · 오전 중 공동배송" },
+  { value: "내일 13:00 - 18:00", option: "13:00-18:00", label: "오후 배송", badge: "오후", icon: "🌤️", description: "13:00~18:00 · 오후 시간 공동배송" },
 ];
 
 const money = new Intl.NumberFormat("ko-KR");
@@ -71,6 +72,10 @@ export default function Home() {
   const [district, setDistrict] = useState("");
   const [regionSearch, setRegionSearch] = useState("");
   const [locationPickerOpen, setLocationPickerOpen] = useState(true);
+  const [deliveryHubs, setDeliveryHubs] = useState<DeliveryHub[]>([]);
+  const [deliveryHubId, setDeliveryHubId] = useState("");
+  const [deliveryHubNotice, setDeliveryHubNotice] = useState("지역과 시간대를 선택하면 공동배송 수령지를 확인할 수 있습니다.");
+  const [deliveryDestination, setDeliveryDestination] = useState("");
   const [foodCategory, setFoodCategory] = useState(foodCategories[0].name);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const restoredRef = useRef(false);
@@ -92,6 +97,7 @@ export default function Home() {
     ];
   }, [district, districtRegions, province]);
   const selectedRegion = useMemo(() => regions.find((candidate) => candidate.id === region) ?? null, [region]);
+  const selectedDeliveryHub = useMemo(() => deliveryHubs.find((hub) => hub.id === deliveryHubId) ?? match?.deliveryHub ?? null, [deliveryHubId, deliveryHubs, match?.deliveryHub]);
 
   function restoreResult(result: OrderResult, nextStep: "matched" | "completed") {
     setMatch(result);
@@ -100,6 +106,8 @@ export default function Home() {
     const restoredRegion = regions.find((candidate) => candidate.id === result.regionId);
     setProvince(restoredRegion?.province ?? "");
     setDistrict(restoredRegion?.district ?? "");
+    setDeliveryHubId(result.deliveryHub?.id ?? "");
+    setDeliveryDestination(result.deliveryDestination ?? "");
     setLocationPickerOpen(false);
     setStep(nextStep);
   }
@@ -161,10 +169,45 @@ export default function Home() {
   }, [anonymousId, refreshVersion, serverStatus?.databaseConfigured]);
 
   useEffect(() => {
+    if (!region || !serverStatus?.databaseConfigured) {
+      const timer = window.setTimeout(() => {
+        setDeliveryHubs([]);
+        setDeliveryHubNotice(region ? "공동배송 수령지를 불러올 준비가 필요합니다." : "지역과 시간대를 선택하면 공동배송 수령지를 확인할 수 있습니다.");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    const deliveryOption = deliveries.find((option) => option.value === delivery)?.option ?? "";
+    let cancelled = false;
+    const params = new URLSearchParams({ regionId: region, deliveryOption });
+    requestJson<{ hubs: DeliveryHub[] }>(`/api/delivery-hubs?${params}`)
+      .then((payload) => {
+        if (cancelled) return;
+        setDeliveryHubs(payload.hubs);
+        setDeliveryHubNotice(payload.hubs.length ? "" : "이 지역에서는 현재 선택할 수 있는 공동배송 수령지가 없습니다.");
+        setDeliveryHubId((current) => payload.hubs.some((hub) => hub.id === current) ? current : "");
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setDeliveryHubs([]);
+          setDeliveryHubId("");
+          setDeliveryHubNotice(error instanceof Error ? error.message : "공동배송 수령지를 불러오지 못했습니다.");
+        }
+      });
+    return () => { cancelled = true; };
+  }, [delivery, refreshVersion, region, serverStatus?.databaseConfigured]);
+
+  useEffect(() => {
     if (!region) {
       const timer = window.setTimeout(() => {
         setGroups([]);
         setGroupNotice("지역을 선택하면 실제 공동수요를 확인할 수 있습니다.");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (!deliveryHubId) {
+      const timer = window.setTimeout(() => {
+        setGroups([]);
+        setGroupNotice("공동배송 수령지를 선택하면 함께 모이는 주문을 확인할 수 있습니다.");
       }, 0);
       return () => window.clearTimeout(timer);
     }
@@ -176,7 +219,7 @@ export default function Home() {
       return () => window.clearTimeout(timer);
     }
     const range = resolveDeliveryWindow(delivery);
-    const params = new URLSearchParams({ area: region, deliveryStart: range.start, deliveryEnd: range.end });
+    const params = new URLSearchParams({ area: region, deliveryStart: range.start, deliveryEnd: range.end, deliveryHubId });
     let cancelled = false;
     const loadGroups = () => requestJson<{ groups: GroupDemand[] }>(`/api/groups?${params}`)
       .then((payload) => {
@@ -194,7 +237,7 @@ export default function Home() {
     void loadGroups();
     const interval = window.setInterval(() => void loadGroups(), 5_000);
     return () => { cancelled = true; window.clearInterval(interval); };
-  }, [delivery, region, refreshVersion, serverStatus?.databaseConfigured]);
+  }, [delivery, deliveryHubId, region, refreshVersion, serverStatus?.databaseConfigured]);
 
   useEffect(() => {
     function handleStorage(event: StorageEvent) {
@@ -216,6 +259,10 @@ export default function Home() {
     }
     if (!text.trim()) {
       setNotice("필요한 식재료와 수량을 입력해 주세요.");
+      return;
+    }
+    if (!deliveryHubId) {
+      setNotice("공동배송 수령지를 선택해 주세요.");
       return;
     }
     setLoading(true);
@@ -261,10 +308,14 @@ export default function Home() {
     if (option.level === "시도") {
       setDistrict("");
       setRegion("");
+      setDeliveryHubId("");
+      setDeliveryDestination("");
       setLocationPickerOpen(true);
       return;
     }
     setRegion(option.id);
+    setDeliveryHubId("");
+    setDeliveryDestination("");
     setLocationPickerOpen(false);
     setNotice("");
   }
@@ -276,6 +327,10 @@ export default function Home() {
     }
     if (!region) {
       setNotice("지역을 선택해주세요.");
+      return;
+    }
+    if (!deliveryHubId) {
+      setNotice("공동배송 수령지를 선택해 주세요.");
       return;
     }
     if (!items.length || items.some((item) => !item.name.trim() || item.quantity <= 0)) {
@@ -300,6 +355,8 @@ export default function Home() {
           deliveryEnd: range.end,
           latitude: orderLocation.latitude,
           longitude: orderLocation.longitude,
+          deliveryHubId,
+          deliveryDestination,
           items,
         }),
       });
@@ -379,6 +436,8 @@ export default function Home() {
     setGroups([]);
     setMatch(null);
     setItems([]);
+    setDeliveryHubId("");
+    setDeliveryDestination("");
     setStep("input");
     restoredRef.current = true;
     setRefreshVersion((version) => version + 1);
@@ -409,7 +468,7 @@ export default function Home() {
       <section className="order-section" id="order">
         <div className="intro-copy">
           <h1>오늘 필요한 만큼만 담아보세요</h1>
-          <p>우리 동네 주문과 함께 모아 가장 알맞은 마트를 찾아드려요.</p>
+          <p>기숙사와 대학가 주문을 한곳으로 모아 배송비를 줄여요.</p>
         </div>
 
         <div className="order-card">
@@ -439,19 +498,24 @@ export default function Home() {
                 )}
                 {locationPickerOpen && !regionSearch.trim() && (
                   <div className="region-columns" aria-label="3단계 전국 지역 선택">
-                    <RegionColumn title="1. 시·도 선택" items={REGION_PROVINCES.map((name) => ({ id: name, label: name }))} selectedId={province} onSelect={(value) => { setProvince(value); setDistrict(""); setRegion(""); }} />
-                    <RegionColumn title="2. 시·군·구 선택" emptyText="시·도를 먼저 선택하세요" items={districtRegions.map((option) => ({ id: option.district, label: option.district }))} selectedId={district} onSelect={(value) => { setDistrict(value); setRegion(""); }} />
-                    <RegionColumn title="3. 읍·면·동 / 생활권 선택" emptyText="시·군·구를 먼저 선택하세요" items={livingRegions.map((option) => ({ id: option.id, label: option.level === "생활권" ? regionLeafName(option) : `${option.district} 전체` }))} selectedId={region} onSelect={(value) => { setRegion(value); setLocationPickerOpen(false); setNotice(""); }} />
+                    <RegionColumn title="1. 시·도 선택" items={REGION_PROVINCES.map((name) => ({ id: name, label: name }))} selectedId={province} onSelect={(value) => { setProvince(value); setDistrict(""); setRegion(""); setDeliveryHubId(""); }} />
+                    <RegionColumn title="2. 시·군·구 선택" emptyText="시·도를 먼저 선택하세요" items={districtRegions.map((option) => ({ id: option.district, label: option.district }))} selectedId={district} onSelect={(value) => { setDistrict(value); setRegion(""); setDeliveryHubId(""); }} />
+                    <RegionColumn title="3. 읍·면·동 / 생활권 선택" emptyText="시·군·구를 먼저 선택하세요" items={livingRegions.map((option) => ({ id: option.id, label: option.level === "생활권" ? regionLeafName(option) : `${option.district} 전체` }))} selectedId={region} onSelect={(value) => { setRegion(value); setDeliveryHubId(""); setDeliveryDestination(""); setLocationPickerOpen(false); setNotice(""); }} />
                   </div>
                 )}
-                {selectedRegion && <LeafletMap compact center={{ latitude: selectedRegion.latitude, longitude: selectedRegion.longitude }} regionName={regionTrail(selectedRegion)} />}
+                {selectedRegion && <LeafletMap compact center={{ latitude: selectedDeliveryHub?.latitude ?? selectedRegion.latitude, longitude: selectedDeliveryHub?.longitude ?? selectedRegion.longitude }} regionName={selectedDeliveryHub?.name ?? regionTrail(selectedRegion)} />}
               </div>
               <div className="timeslot-section">
                 <div className="timeslot-heading"><strong>공동배송 시간대</strong><span>같은 지역과 같은 배송 시간대의 주문끼리 묶입니다</span></div>
                 <div className="timeslot-picker" role="radiogroup" aria-label="공동배송 시간대">
-                  {deliveries.map((option) => <button type="button" role="radio" aria-checked={delivery === option.value} className={delivery === option.value ? "selected" : ""} key={option.value} onClick={() => setDelivery(option.value)}><i>{option.icon}</i><span><b>{option.label}</b><small>{option.description}</small></span><em>{option.badge}</em></button>)}
+                  {deliveries.map((option) => { const unavailable = Boolean(selectedDeliveryHub && !selectedDeliveryHub.deliverySlots.includes(option.option)); return <button type="button" role="radio" aria-checked={delivery === option.value} disabled={unavailable} title={unavailable ? "이 수령지에서는 현재 선택할 수 없는 시간대입니다" : undefined} className={delivery === option.value ? "selected" : ""} key={option.value} onClick={() => setDelivery(option.value)}><i>{option.icon}</i><span><b>{option.label}</b><small>{unavailable ? "이 수령지에서는 현재 선택할 수 없는 시간대입니다" : option.description}</small></span><em>{option.badge}</em></button>; })}
                 </div>
               </div>
+              <section className="hub-picker" aria-label="공동배송 수령지 선택">
+                <div className="hub-picker-heading"><div><strong>공동배송 수령지</strong><span>기숙사·학교·동네 수령지에서 함께 받아요</span></div><em>{deliveryBadge(delivery)} 배송</em></div>
+                {deliveryHubs.length ? <div className="hub-list">{deliveryHubs.map((hub) => <button type="button" className={deliveryHubId === hub.id ? "selected" : ""} aria-pressed={deliveryHubId === hub.id} key={hub.id} onClick={() => { setDeliveryHubId(hub.id); setDeliveryDestination(""); setNotice(""); }}><i>{deliveryHubId === hub.id ? "✓" : hubTypeIcon(hub.hubType)}</i><span><strong>{hub.name}</strong><small>{hubTypeLabel(hub.hubType)} · {hub.addressLabel}</small><em>{deliveryBadge(delivery)} 배송 · 현재 {hub.currentOrderCount}건</em></span></button>)}</div> : <p className="notice">{deliveryHubNotice}</p>}
+                {selectedDeliveryHub?.name === "직접 입력한 배송지" && <label className="custom-destination"><span>상세 공동수령 위치</span><input value={deliveryDestination} onChange={(event) => setDeliveryDestination(event.target.value)} placeholder="예) OO원룸 1층 공동택배함" maxLength={120} /></label>}
+              </section>
               {notice && <p className="notice">{notice}</p>}
               <button className="primary-button" disabled={loading} type="submit">{loading ? "주문을 정리하고 있어요…" : "주문 정리하기"}</button>
             </form>
@@ -523,7 +587,7 @@ export default function Home() {
               {match.selectedMart && (
                 <div className="matched-mart">
                   <div className="mart-symbol">딱</div>
-                  <div><span>배송 조건 확인 완료</span><strong>{match.selectedMart.name}</strong><small>{match.regionName} 기준 {formatDistance(match.selectedMart.distanceMeters)} · 참여 주문 {match.participantCount}건</small></div>
+                  <div><span>배송 조건 확인 완료</span><strong>{match.selectedMart.name}</strong><small>{match.deliveryHub?.name ?? match.regionName}까지 {formatDistance(match.selectedMart.distanceMeters)} · 함께 배송 {match.deliveryHub?.currentOrderCount ?? match.participantCount}건</small></div>
                   <div className="saving"><span>공동주문 총액</span><b>{formatMoney(match.groupTotal)}</b></div>
                 </div>
               )}
@@ -539,7 +603,8 @@ export default function Home() {
                 <div className="receipt-total"><span>내 최종 예상금액</span><strong>{formatMoney(match.personalTotal)}</strong></div>
               </div>
 
-              <div className="delivery-note"><i>●</i><div><span>공동배송 예정</span><strong>{match.deliveryLabel}</strong></div></div>
+              {match.deliveryHub && <div className="hub-receipt"><span>{hubTypeIcon(match.deliveryHub.hubType)}</span><div><small>공동배송 수령지</small><strong>{match.deliveryHub.name}</strong><p>{match.deliveryDestination || match.deliveryHub.addressLabel}</p><em>{match.deliveryHub.name}으로 공동배송됩니다.</em></div><b>함께 배송 {match.deliveryHub.currentOrderCount}건</b></div>}
+              <div className="delivery-note"><i>●</i><div><span>예상 도착 시간</span><strong>{match.deliveryLabel}</strong></div></div>
               {step === "completed" && (
                 <div className="order-timeline" aria-label="주문 진행 상태">
                   {["주문 접수", "공동수요 결합", "마트 매칭 완료", "마트 확인 대기", "배송 예정"].map((label, index) => <div className={index < 3 ? "done" : "upcoming"} key={label}><i>{index < 3 ? "✓" : index + 1}</i><span>{label}</span><small>{index < 3 ? "완료" : "예정"}</small></div>)}
@@ -550,7 +615,7 @@ export default function Home() {
                 {match.candidates.map((candidate) => (
                   <div className="candidate-card" key={candidate.martId}>
                     <div className="candidate-main">
-                      <span className={`candidate-badge ${candidate.eligible ? "eligible" : "excluded"}`}>{candidate.eligible ? "통과" : "제외"}</span>
+                      <span className={`candidate-badge ${candidate.eligible ? "eligible" : "excluded"}`}>{candidate.eligible ? candidateComparisonTag(match, candidate.martId) : "제외"}</span>
                       <div><strong>{candidate.martName}</strong><small>{formatDistance(candidate.distanceMeters)}</small></div>
                       <b>{formatMoney(candidate.groupTotal)}</b>
                     </div>
@@ -560,6 +625,7 @@ export default function Home() {
                       <Condition label="재고" passed={candidate.inventoryOk} />
                       <Condition label="소분" passed={candidate.splitOk} />
                       <Condition label="지역배송" passed={candidate.deliveryRegionOk} />
+                      <Condition label="수령지배송" passed={candidate.deliveryHubOk} />
                       <Condition label="시간배송" passed={candidate.deliveryTimeOk} />
                     </div>
                     {!candidate.eligible && <p>{candidate.exclusionReasons.join(" · ")}</p>}
@@ -591,7 +657,7 @@ export default function Home() {
           <div className="group-grid">
             {groups.slice(0, 8).map((group) => (
               <article className="group-card" key={`${group.productId ?? group.productName}-${group.baseUnit}`}>
-                <div className="group-card-head"><span className="food-icon" aria-hidden="true">{foodEmoji(group.productName)}</span><div><div className="group-badges"><em>{foodCategoryFor(group.productName)}</em><b>{deliveryBadge(delivery)} 배송</b></div><h3>{group.productName}</h3><span>{regions.find((option) => option.id === region)?.name} · 참여 {group.orderCount}건</span></div></div>
+                <div className="group-card-head"><span className="food-icon" aria-hidden="true">{foodEmoji(group.productName)}</span><div><div className="group-badges"><em>{foodCategoryFor(group.productName)}</em><b>{deliveryBadge(delivery)} 배송</b></div><h3>{group.productName}</h3><span>{selectedDeliveryHub?.name ?? regions.find((option) => option.id === region)?.name} · 참여 {group.orderCount}건</span></div></div>
                 <div className="progress-label"><span>{formatDemand(group.currentQuantity, group.baseUnit)} 중 {group.targetQuantity === null ? "목표 미설정" : formatDemand(group.targetQuantity, group.baseUnit)}</span><b>{group.progressPercent === null ? "-" : `${group.progressPercent}%`}</b></div>
                 <div className="progress"><i style={{ width: `${group.progressPercent ?? 0}%` }} /></div>
                 <div className="group-meta"><span>마감까지 <strong>{formatTimeRemaining(group.deadline)}</strong></span><span>예상 절약 <strong>{group.estimatedSavings === null || group.estimatedSavings === undefined ? "매칭 후 계산" : formatMoney(group.estimatedSavings)}</strong></span></div>
@@ -615,7 +681,7 @@ function CoordinateMap({ result }: { result: OrderResult }) {
     : null;
   return (
     <section className="coordinate-map" aria-label="반경 2km 마트 자동 매칭 지도">
-      <LeafletMap center={user} regionName={result.regionName} candidates={result.candidates} selectedMartId={result.selectedMart?.id} onCandidateFocus={setFocusedMartId} />
+      <LeafletMap center={user} regionName={result.deliveryHub?.name ?? result.regionName} candidates={result.candidates} selectedMartId={result.selectedMart?.id} onCandidateFocus={setFocusedMartId} />
       {focusedMart && (
         <div className="map-detail" role="status">
           <strong>{focusedMart.martName}</strong>
@@ -697,6 +763,21 @@ function foodCategoryFor(name: string) {
 
 function deliveryBadge(value: string) {
   return deliveries.find((option) => option.value === value)?.badge ?? "공동";
+}
+
+function hubTypeLabel(type: DeliveryHub["hubType"]) {
+  return type === "dormitory" ? "기숙사" : type === "campus" ? "캠퍼스" : type === "apartment" ? "아파트" : "생활권";
+}
+
+function hubTypeIcon(type: DeliveryHub["hubType"]) {
+  return type === "dormitory" ? "🏠" : type === "campus" ? "🎓" : type === "apartment" ? "🏢" : "📦";
+}
+
+function candidateComparisonTag(result: OrderResult, martId: string | number) {
+  if (result.selectedMart?.id === martId) return "최저 총액";
+  const closest = result.candidates.filter((candidate) => candidate.eligible && candidate.distanceMeters !== null)
+    .sort((left, right) => (left.distanceMeters ?? Number.MAX_SAFE_INTEGER) - (right.distanceMeters ?? Number.MAX_SAFE_INTEGER))[0];
+  return closest?.martId === martId ? "가장 가까움" : "통과";
 }
 
 function orderStatusLabel(status: OrderHistoryEntry["status"]) {

@@ -59,6 +59,13 @@ const LIVING_AREAS: NationwideRegion[] = [
   living("daegu-suseong", "대구광역시", "수성구", "범어", 35.8583, 128.6306, ["범어동"]),
   living("daejeon-yuseong", "대전광역시", "유성구", "봉명", 36.3622, 127.3561, ["봉명동"]),
   living("jeju-center", "제주특별자치도", "제주시", "연동", 33.4890, 126.4983, ["제주공항"]),
+  living("yongin-kyunghee", "경기도", "용인시", "경희대학교 국제캠퍼스", 37.2410, 127.0805, ["경희대국제", "경희대학교국제캠퍼스"]),
+  living("dongdaemun-kyunghee", "서울특별시", "동대문구", "경희대학교 서울캠퍼스", 37.5963, 127.0522, ["경희대서울", "경희대학교서울캠퍼스"]),
+  living("seongdong-hanyang", "서울특별시", "성동구", "한양대학교", 37.5572, 127.0453, ["한양대", "한양대학교서울캠퍼스"]),
+  living("seongbuk-korea", "서울특별시", "성북구", "고려대학교", 37.5895, 127.0324, ["고려대", "고대"]),
+  living("seodaemun-yonsei", "서울특별시", "서대문구", "연세대학교", 37.5658, 126.9386, ["연세대", "신촌"]),
+  living("gwanak-snu", "서울특별시", "관악구", "서울대학교", 37.4599, 126.9519, ["서울대", "관악캠퍼스"]),
+  living("busan-pnu", "부산광역시", "금정구", "부산대학교", 35.2339, 129.0798, ["부산대", "부대앞"]),
 ];
 
 const DISTRICT_COORDINATE_OVERRIDES: Record<string, [number, number]> = {

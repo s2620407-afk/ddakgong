@@ -39,6 +39,8 @@ type DbOrderRow = {
   area: string;
   delivery_slot: string;
   delivery_option: string;
+  delivery_hub_id: string | null;
+  delivery_destination: string;
   status: "pending" | "confirmed" | "cancelled";
   created_at: string;
 };
@@ -50,6 +52,8 @@ type DbGroupRow = {
   area: string;
   delivery_slot: string;
   delivery_option: string;
+  delivery_hub_id: string | null;
+  delivery_destination: string;
   target_quantity: number | string;
   current_quantity: number | string;
   participant_count: number;
@@ -73,7 +77,9 @@ type DbMartRow = {
   longitude: number | string;
   delivery_fee: number;
   delivery_areas: string[];
+  delivery_hub_ids: string[];
   delivery_slots: string[];
+  minimum_order: number;
   mart_products: DbMartProductRow[];
 };
 
@@ -84,6 +90,22 @@ type DbMatchRow = {
   order_details: OrderResult;
   marts?: { name?: string } | null;
 };
+
+type DbDeliveryHubRow = {
+  id: string;
+  region_code: string;
+  name: string;
+  hub_type: "campus" | "dormitory" | "apartment" | "neighborhood";
+  university_name: string | null;
+  residential_name: string | null;
+  address_label: string;
+  latitude: number | string;
+  longitude: number | string;
+  delivery_slots: string[];
+  active: boolean;
+};
+
+type DbHubOrderRow = { order_number: string; delivery_hub_id: string | null };
 
 export type OrderHistoryEntry = {
   orderNumber: string;
@@ -105,6 +127,8 @@ export type CreatePendingOrderInput = {
   deliveryEnd: string;
   latitude?: number;
   longitude?: number;
+  deliveryHubId: string;
+  deliveryDestination?: string;
   items: OrderItem[];
 };
 
@@ -158,8 +182,11 @@ export async function createPendingOrder(input: CreatePendingOrderInput, options
   const { slot, start } = validateDeliverySlot(input.deliveryStart, input.deliveryEnd);
   if (start.getTime() <= Date.now()) throw new Error("이미 시작된 배송시간입니다. 다른 시간을 선택해 주세요.");
   const deliveryOption = deliveryOptionFromWindow(input.deliveryWindow);
+  const hub = await requireDeliveryHub(client, input.deliveryHubId, region.id, deliveryOption);
   const preparedItems = prepareDatabaseItems(input.items);
-  const userLocation = resolveOrderLocation(region, input.latitude, input.longitude);
+  const usesCustomDestination = hub.name === "직접 입력한 배송지";
+  if (usesCustomDestination && !input.deliveryDestination?.trim()) throw new Error("상세 공동수령 위치를 입력해 주세요.");
+  const userLocation = { latitude: toNumber(hub.latitude), longitude: toNumber(hub.longitude) };
   const orderNumber = createOrderNumber();
 
   await client.rpc("create_pending_order", {
@@ -170,6 +197,8 @@ export async function createPendingOrder(input: CreatePendingOrderInput, options
     p_longitude: userLocation.longitude,
     p_delivery_slot: slot,
     p_delivery_option: deliveryOption,
+    p_delivery_hub_id: hub.id,
+    p_delivery_destination: input.deliveryDestination?.trim() ?? "",
     p_items: preparedItems,
   });
 
@@ -216,16 +245,22 @@ export async function computeOrderResult(orderNumber: string, anonymousId: strin
   return (await computeOrderContext(orderNumber, anonymousHash, client)).result;
 }
 
-export async function listDatabaseGroups(area: string, deliveryStart: string, deliveryEnd: string, client = createSupabaseRestClient()) {
+export async function listDatabaseGroups(area: string, deliveryStart: string, deliveryEnd: string, deliveryHubIdOrClient: string | SupabaseRestClient = "", suppliedClient?: SupabaseRestClient) {
+  const deliveryHubId = typeof deliveryHubIdOrClient === "string" ? deliveryHubIdOrClient : "";
+  const client = typeof deliveryHubIdOrClient === "string" ? suppliedClient ?? createSupabaseRestClient() : deliveryHubIdOrClient;
   requireRegion(area);
   const { slot } = validateDeliverySlot(deliveryStart, deliveryEnd);
+  const groupQuery: Record<string, string> = {
+    select: "id,product_name,unit,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,target_quantity,current_quantity,participant_count,status,updated_at",
+    area: `eq.${area}`,
+    delivery_slot: `eq.${slot}`,
+    status: "in.(collecting,ready)",
+    order: "updated_at.desc",
+  };
+  if (deliveryHubId) groupQuery.delivery_hub_id = `eq.${deliveryHubId}`;
   const [rows, prices] = await Promise.all([
     client.select<DbGroupRow[]>("group_orders", {
-      select: "id,product_name,unit,area,delivery_slot,delivery_option,target_quantity,current_quantity,participant_count,status,updated_at",
-      area: `eq.${area}`,
-      delivery_slot: `eq.${slot}`,
-      status: "in.(collecting,ready)",
-      order: "updated_at.desc",
+      ...groupQuery,
     }),
     client.select<DbMartProductRow[]>("mart_products", {
       select: "product_name,price_per_unit,price_unit,stock_quantity,portion_unit,unit",
@@ -243,6 +278,39 @@ export async function listDatabaseGroups(area: string, deliveryStart: string, de
   });
 }
 
+export async function listDeliveryHubs(regionId: string, deliveryOption: string, client = createSupabaseRestClient()) {
+  const region = requireRegion(regionId);
+  if (!['05:00-08:00', '09:00-12:00', '13:00-18:00'].includes(deliveryOption)) throw new Error("지원하지 않는 공동배송 시간대입니다.");
+  await client.rpc("ensure_demo_region_coverage", {
+    p_region_code: region.id,
+    p_region_name: region.displayName,
+    p_latitude: region.latitude,
+    p_longitude: region.longitude,
+  });
+  const [hubs, orders] = await Promise.all([
+    client.select<DbDeliveryHubRow[]>("delivery_hubs", {
+      select: "id,region_code,name,hub_type,university_name,residential_name,address_label,latitude,longitude,delivery_slots,active",
+      region_code: `eq.${region.id}`,
+      active: "eq.true",
+      order: "hub_type.asc,name.asc",
+    }),
+    client.select<DbHubOrderRow[]>("orders", {
+      select: "order_number,delivery_hub_id",
+      area: `eq.${region.id}`,
+      delivery_option: `eq.${deliveryOption}`,
+      status: "in.(pending,confirmed)",
+    }),
+  ]);
+  const counts = new Map<string, Set<string>>();
+  for (const order of orders) {
+    if (!order.delivery_hub_id) continue;
+    const orderNumbers = counts.get(order.delivery_hub_id) ?? new Set<string>();
+    orderNumbers.add(order.order_number);
+    counts.set(order.delivery_hub_id, orderNumbers);
+  }
+  return hubs.filter((hub) => hub.delivery_slots.includes(deliveryOption)).map((hub) => hubRowToDomain(hub, counts.get(hub.id)?.size ?? 0));
+}
+
 export async function listDatabaseOrders(anonymousId: string, options: ServiceOptions = {}): Promise<OrderHistoryEntry[]> {
   const { client, anonymousHash } = await serviceDependencies(anonymousId, options);
   const users = await client.select<DbUserRow[]>("users", {
@@ -254,7 +322,7 @@ export async function listDatabaseOrders(anonymousId: string, options: ServiceOp
   if (!user) return [];
   const [orders, matches] = await Promise.all([
     client.select<DbOrderRow[]>("orders", {
-      select: "id,order_number,user_id,product_name,quantity,unit,original_quantity,original_unit,target_quantity,area,delivery_slot,delivery_option,status,created_at",
+      select: "id,order_number,user_id,product_name,quantity,unit,original_quantity,original_unit,target_quantity,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,status,created_at",
       user_id: `eq.${user.id}`,
       order: "created_at.desc",
     }),
@@ -298,30 +366,43 @@ async function computeOrderContext(orderNumber: string, anonymousHash: string, c
   const user = users[0];
   if (!user) throw new Error("주문 사용자를 찾지 못했습니다.");
   const ownRows = await client.select<DbOrderRow[]>("orders", {
-    select: "id,order_number,user_id,product_name,quantity,unit,original_quantity,original_unit,target_quantity,area,delivery_slot,delivery_option,status,created_at",
+    select: "id,order_number,user_id,product_name,quantity,unit,original_quantity,original_unit,target_quantity,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,status,created_at",
     order_number: `eq.${orderNumber}`,
     user_id: `eq.${user.id}`,
   });
   const ownFirst = ownRows[0];
   if (!ownFirst) throw new Error("주문을 찾지 못했습니다.");
   if (ownFirst.status === "cancelled") throw new Error("취소된 주문입니다.");
+  if (!ownFirst.delivery_hub_id) throw new Error("주문의 공동배송 수령지를 찾지 못했습니다.");
+
+  const hub = await requireDeliveryHub(client, ownFirst.delivery_hub_id, ownFirst.area, ownFirst.delivery_option);
+  const deliveryDestination = ownFirst.delivery_destination?.trim() ?? "";
+  const orderQuery: Record<string, string> = {
+    select: "id,order_number,user_id,product_name,quantity,unit,original_quantity,original_unit,target_quantity,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,status,created_at",
+    area: `eq.${ownFirst.area}`,
+    delivery_slot: `eq.${ownFirst.delivery_slot}`,
+    delivery_hub_id: `eq.${ownFirst.delivery_hub_id}`,
+    status: "in.(pending,confirmed)",
+    order: "created_at.asc",
+  };
+  const groupQuery: Record<string, string> = {
+    select: "id,product_name,unit,area,delivery_slot,delivery_option,delivery_hub_id,delivery_destination,target_quantity,current_quantity,participant_count,status,updated_at",
+    area: `eq.${ownFirst.area}`,
+    delivery_slot: `eq.${ownFirst.delivery_slot}`,
+    delivery_hub_id: `eq.${ownFirst.delivery_hub_id}`,
+    status: "in.(collecting,ready)",
+  };
+  if (deliveryDestination) {
+    orderQuery.delivery_destination = `eq.${deliveryDestination}`;
+    groupQuery.delivery_destination = `eq.${deliveryDestination}`;
+  }
 
   const [allRows, groupRows, martRows] = await Promise.all([
-    client.select<DbOrderRow[]>("orders", {
-      select: "id,order_number,user_id,product_name,quantity,unit,original_quantity,original_unit,target_quantity,area,delivery_slot,delivery_option,status,created_at",
-      area: `eq.${ownFirst.area}`,
-      delivery_slot: `eq.${ownFirst.delivery_slot}`,
-      status: "in.(pending,confirmed)",
-      order: "created_at.asc",
-    }),
-    client.select<DbGroupRow[]>("group_orders", {
-      select: "id,product_name,unit,area,delivery_slot,delivery_option,target_quantity,current_quantity,participant_count,status,updated_at",
-      area: `eq.${ownFirst.area}`,
-      delivery_slot: `eq.${ownFirst.delivery_slot}`,
-      status: "in.(collecting,ready)",
-    }),
+    client.select<DbOrderRow[]>("orders", orderQuery),
+    client.select<DbGroupRow[]>("group_orders", groupQuery),
     client.select<DbMartRow[]>("marts", {
-      select: "id,name,latitude,longitude,delivery_fee,delivery_areas,delivery_slots,mart_products(product_name,price_per_unit,price_unit,stock_quantity,portion_unit,unit)",
+      select: "id,name,latitude,longitude,delivery_fee,minimum_order,delivery_areas,delivery_hub_ids,delivery_slots,mart_products(product_name,price_per_unit,price_unit,stock_quantity,portion_unit,unit)",
+      delivery_hub_ids: `cs.{${ownFirst.delivery_hub_id}}`,
       order: "name.asc",
     }),
   ]);
@@ -330,8 +411,8 @@ async function computeOrderContext(orderNumber: string, anonymousHash: string, c
   const regionRecord = {
     id: ownFirst.area,
     displayName: LOCAL_REGIONS.find((region) => region.id === ownFirst.area)?.displayName ?? ownFirst.area,
-    latitude: toNumber(user.latitude),
-    longitude: toNumber(user.longitude),
+    latitude: toNumber(hub.latitude),
+    longitude: toNumber(hub.longitude),
   };
   const storedOrders = dbRowsToStoredOrders(allRows);
   const marts = martRows.map(dbMartToDomain);
@@ -342,6 +423,7 @@ async function computeOrderContext(orderNumber: string, anonymousHash: string, c
     products: LOCAL_PRODUCTS,
     marts,
     currentOrderId: orderNumber,
+    deliveryHubId: ownFirst.delivery_hub_id,
   });
   const groups = groupRows.map(groupRowToDemand);
   const [start, end] = ownFirst.delivery_slot.split("/");
@@ -350,6 +432,8 @@ async function computeOrderContext(orderNumber: string, anonymousHash: string, c
     regionId: ownFirst.area,
     regionName: regionRecord.displayName,
     deliveryLabel: `${formatDeliveryRange(start, end)} · 공동배송`,
+    deliveryHub: hubRowToDomain(hub, new Set(allRows.map((row) => row.order_number)).size),
+    deliveryDestination: ownFirst.delivery_destination,
     dataMode: "live",
     persisted: true,
     status: ownFirst.status,
@@ -398,10 +482,11 @@ function dbMartToDomain(row: DbMartRow): MartRecord {
     latitude: toNumber(row.latitude),
     longitude: toNumber(row.longitude),
     deliveryRegions: row.delivery_areas,
+    deliveryHubIds: row.delivery_hub_ids ?? [],
     deliveryWindows: row.delivery_slots,
     deliveryFee: row.delivery_fee,
     freeDeliveryThreshold: 0,
-    minimumOrder: 0,
+    minimumOrder: row.minimum_order ?? 0,
     inventories: row.mart_products.map((product) => ({
       productId: LOCAL_PRODUCTS.find((candidate) => candidate.canonicalName === product.product_name)?.id ?? null,
       productName: product.product_name,
@@ -426,6 +511,37 @@ function groupRowToDemand(row: DbGroupRow): GroupDemand {
     targetQuantity,
     progressPercent: Math.min(100, Math.round((currentQuantity / targetQuantity) * 1000) / 10),
     orderCount: row.participant_count,
+    deliveryHubId: row.delivery_hub_id,
+  };
+}
+
+async function requireDeliveryHub(client: SupabaseRestClient, hubId: string, regionId: string, deliveryOption: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(hubId)) throw new Error("공동배송 수령지를 선택해 주세요.");
+  const hubs = await client.select<DbDeliveryHubRow[]>("delivery_hubs", {
+    select: "id,region_code,name,hub_type,university_name,residential_name,address_label,latitude,longitude,delivery_slots,active",
+    id: `eq.${hubId}`,
+    region_code: `eq.${regionId}`,
+    active: "eq.true",
+    limit: "1",
+  });
+  const hub = hubs[0];
+  if (!hub) throw new Error("선택한 공동배송 수령지를 찾지 못했습니다.");
+  if (!hub.delivery_slots.includes(deliveryOption)) throw new Error("이 수령지에서는 현재 선택할 수 없는 시간대입니다.");
+  return hub;
+}
+
+function hubRowToDomain(row: DbDeliveryHubRow, currentOrderCount: number) {
+  return {
+    id: row.id,
+    regionCode: row.region_code,
+    name: row.name,
+    hubType: row.hub_type,
+    organizationName: row.university_name ?? row.residential_name,
+    addressLabel: row.address_label,
+    latitude: toNumber(row.latitude),
+    longitude: toNumber(row.longitude),
+    deliverySlots: row.delivery_slots,
+    currentOrderCount,
   };
 }
 
@@ -471,8 +587,8 @@ function createOrderNumber() {
 }
 
 // Kept exported for focused grouping tests without a database connection.
-export function aggregateRowsForSlot(rows: Array<Pick<DbOrderRow, "id" | "order_number" | "product_name" | "quantity" | "unit" | "original_quantity" | "original_unit" | "area" | "delivery_slot" | "status">>, area: string, deliverySlot: string) {
-  const active = rows.filter((row) => row.area === area && row.delivery_slot === deliverySlot && row.status !== "cancelled");
+export function aggregateRowsForSlot(rows: Array<Pick<DbOrderRow, "id" | "order_number" | "product_name" | "quantity" | "unit" | "original_quantity" | "original_unit" | "area" | "delivery_slot" | "delivery_hub_id" | "status">>, area: string, deliverySlot: string, deliveryHubId?: string) {
+  const active = rows.filter((row) => row.area === area && row.delivery_slot === deliverySlot && (!deliveryHubId || row.delivery_hub_id === deliveryHubId) && row.status !== "cancelled");
   const orders: StoredOrder[] = groupDbOrders(active as DbOrderRow[]).map((batch) => ({
     id: batch.id,
     items: batch.rows.map((row) => ({

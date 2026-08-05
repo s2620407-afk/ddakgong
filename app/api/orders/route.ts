@@ -35,6 +35,8 @@ export async function POST(request: Request) {
       deliveryEnd?: unknown;
       latitude?: unknown;
       longitude?: unknown;
+      deliveryHubId?: unknown;
+      deliveryDestination?: unknown;
       items?: unknown;
     };
     if (
@@ -43,6 +45,8 @@ export async function POST(request: Request) {
       || typeof payload.deliveryWindow !== "string"
       || typeof payload.deliveryStart !== "string"
       || typeof payload.deliveryEnd !== "string"
+      || typeof payload.deliveryHubId !== "string"
+      || (payload.deliveryDestination !== undefined && typeof payload.deliveryDestination !== "string")
       || (payload.latitude !== undefined && typeof payload.latitude !== "number")
       || (payload.longitude !== undefined && typeof payload.longitude !== "number")
       || !Array.isArray(payload.items)
@@ -56,6 +60,8 @@ export async function POST(request: Request) {
       deliveryEnd: payload.deliveryEnd,
       latitude: payload.latitude as number | undefined,
       longitude: payload.longitude as number | undefined,
+      deliveryHubId: payload.deliveryHubId,
+      deliveryDestination: payload.deliveryDestination as string | undefined,
       items: payload.items as OrderItem[],
     });
     return noStoreJson({ result }, { status: 201 });

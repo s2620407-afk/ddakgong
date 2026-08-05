@@ -94,6 +94,7 @@ test("최종 확정은 최신 규칙 기반 매칭을 다시 계산하고 DB RPC
       if (table === "orders") return [fixture.order];
       if (table === "group_orders") return [fixture.group];
       if (table === "marts") return [fixture.mart];
+      if (table === "delivery_hubs") return [fixture.hub];
       throw new Error(`unexpected select ${table}`);
     },
     async rpc(name, body) {
@@ -189,6 +190,8 @@ function databaseFixture() {
     area: "seongsu-1ga",
     delivery_slot: deliverySlot,
     delivery_option: "20:00-22:00",
+    delivery_hub_id: "60000000-0000-4000-8000-000000000001",
+    delivery_destination: null,
     status: "pending",
     created_at: "2099-08-04T00:00:00.000Z",
   };
@@ -199,6 +202,7 @@ function databaseFixture() {
     area: order.area,
     delivery_slot: deliverySlot,
     delivery_option: order.delivery_option,
+    delivery_hub_id: order.delivery_hub_id,
     target_quantity: 5000,
     current_quantity: 500,
     participant_count: 1,
@@ -211,7 +215,9 @@ function databaseFixture() {
     latitude: 37.5461,
     longitude: 127.0584,
     delivery_fee: 2500,
+    minimum_order: 0,
     delivery_areas: [order.area],
+    delivery_hub_ids: [order.delivery_hub_id],
     delivery_slots: [order.delivery_option],
     mart_products: [{
       product_name: order.product_name,
@@ -222,5 +228,18 @@ function databaseFixture() {
       unit: "g",
     }],
   };
-  return { user, order, group, mart };
+  const hub = {
+    id: order.delivery_hub_id,
+    region_code: order.area,
+    name: "성수 기숙사 택배보관함",
+    hub_type: "dormitory",
+    university_name: "테스트대학교",
+    residential_name: null,
+    address_label: "생활관 1층",
+    latitude: user.latitude,
+    longitude: user.longitude,
+    delivery_slots: [order.delivery_option],
+    active: true,
+  };
+  return { user, order, group, mart, hub };
 }

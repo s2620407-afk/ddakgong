@@ -21,7 +21,7 @@ test("딱공 서비스 화면을 서버 렌더링한다", async () => {
   assert.match(html, /<html lang="ko">/i);
   assert.match(html, /<title>딱공 \| 필요한 만큼만, 가격은 함께<\/title>/i);
   assert.match(html, /오늘 필요한 만큼만 담아보세요/);
-  assert.match(html, /우리 동네 주문과 함께 모아 가장 알맞은 마트를 찾아드려요/);
+  assert.match(html, /기숙사와 대학가 주문을 한곳으로 모아 배송비를 줄여요/);
   assert.match(html, /우리 동네에서 모이는 중/);
   assert.match(html, /예\) 양파 500g이랑 감자 2개 필요해요/);
   assert.match(html, /채소/);
