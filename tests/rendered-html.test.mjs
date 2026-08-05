@@ -33,8 +33,9 @@ test("딱공 서비스 화면을 서버 렌더링한다", async () => {
 });
 
 test("클라이언트는 서버 API만 호출하고 Supabase·OpenAI 비밀키를 포함하지 않는다", async () => {
-  const [page, serverConfig, supabaseClient, parser] = await Promise.all([
+  const [page, map, serverConfig, supabaseClient, parser] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/leaflet-map.tsx", import.meta.url), "utf8"),
     readFile(new URL("../lib/server-config.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/supabase-rest.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/openai-order-parser.ts", import.meta.url), "utf8"),
@@ -42,7 +43,7 @@ test("클라이언트는 서버 API만 호출하고 Supabase·OpenAI 비밀키�
   assert.match(page, /window\.localStorage/);
   assert.match(page, /fetch\(/);
   assert.match(page, /\/api\/orders/);
-  assert.match(page, /반경 2km 매칭 지도/);
+  assert.match(map, /반경 2km 공동배송 지도/);
   assert.match(page, /이 조건으로 주문 확정/);
   assert.doesNotMatch(page, /process\.env|Authorization|SUPABASE_(?:SECRET|SERVICE_ROLE)_KEY|supabase\.co\/rest|api\.openai\.com/);
   assert.match(serverConfig, /OPENAI_API_KEY/);

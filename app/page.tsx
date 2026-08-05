@@ -1,11 +1,10 @@
 "use client";
 
-import { FormEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   fallbackParse,
   resolveDeliveryWindow,
   type GroupDemand,
-  type MatchCandidate,
   type OrderItem,
   type OrderResult,
   type ParseMode,
@@ -13,6 +12,7 @@ import {
 import { LOCAL_ANONYMOUS_ID_KEY } from "../lib/local-order-store";
 import { estimateDeliveryRoute } from "../lib/dijkstra";
 import { NATIONWIDE_REGIONS, REGION_PROVINCES, searchNationwideRegions } from "../lib/regions";
+import { LeafletMap } from "./components/leaflet-map";
 
 const regions = NATIONWIDE_REGIONS;
 
@@ -68,7 +68,9 @@ export default function Home() {
   const [userOrders, setUserOrders] = useState<OrderHistoryEntry[]>([]);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [province, setProvince] = useState("");
+  const [district, setDistrict] = useState("");
   const [regionSearch, setRegionSearch] = useState("");
+  const [locationPickerOpen, setLocationPickerOpen] = useState(true);
   const [foodCategory, setFoodCategory] = useState(foodCategories[0].name);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const restoredRef = useRef(false);
@@ -78,14 +80,27 @@ export default function Home() {
     [items],
   );
   const visibleRegions = useMemo(() => {
-    return searchNationwideRegions(regionSearch, province);
-  }, [province, regionSearch]);
+    return regionSearch.trim() ? searchNationwideRegions(regionSearch).slice(0, 8) : [];
+  }, [regionSearch]);
+  const districtRegions = useMemo(() => regions.filter((candidate) => candidate.level === "시군구" && candidate.province === province), [province]);
+  const livingRegions = useMemo(() => {
+    if (!district) return [];
+    const districtCenter = districtRegions.find((candidate) => candidate.district === district);
+    return [
+      ...(districtCenter ? [districtCenter] : []),
+      ...regions.filter((candidate) => candidate.level === "생활권" && candidate.province === province && candidate.district === district),
+    ];
+  }, [district, districtRegions, province]);
+  const selectedRegion = useMemo(() => regions.find((candidate) => candidate.id === region) ?? null, [region]);
 
   function restoreResult(result: OrderResult, nextStep: "matched" | "completed") {
     setMatch(result);
     setGroups(result.groups);
     setRegion(result.regionId);
-    setProvince(regions.find((candidate) => candidate.id === result.regionId)?.province ?? "");
+    const restoredRegion = regions.find((candidate) => candidate.id === result.regionId);
+    setProvince(restoredRegion?.province ?? "");
+    setDistrict(restoredRegion?.district ?? "");
+    setLocationPickerOpen(false);
     setStep(nextStep);
   }
 
@@ -237,6 +252,21 @@ export default function Home() {
 
   function appendQuickFood(orderText: string) {
     setText((current) => current.trim() ? `${current.trim()}, ${orderText}` : orderText);
+  }
+
+  function selectSearchRegion(option: (typeof regions)[number]) {
+    setProvince(option.province);
+    setDistrict(option.district);
+    setRegionSearch("");
+    if (option.level === "시도") {
+      setDistrict("");
+      setRegion("");
+      setLocationPickerOpen(true);
+      return;
+    }
+    setRegion(option.id);
+    setLocationPickerOpen(false);
+    setNotice("");
   }
 
   async function saveAndMatchOrder() {
@@ -400,17 +430,21 @@ export default function Home() {
                 </div>
               </div>
               <div className="location-picker">
-                <div className="location-summary"><span>주문 지역</span><strong>{regions.find((candidate) => candidate.id === region)?.name ?? "지역을 선택해주세요"}</strong></div>
-                <div className="region-selectors">
-                  <label><span>시·도</span><div className="select-wrap"><select aria-label="시도 선택" value={province} onChange={(event) => { setProvince(event.target.value); setRegion(""); setRegionSearch(""); }}><option value="">시·도 선택</option>{REGION_PROVINCES.map((option) => <option value={option} key={option}>{option}</option>)}</select></div></label>
-                  <label><span>지역 검색</span><input type="search" value={regionSearch} onChange={(event) => setRegionSearch(event.target.value)} placeholder="송파구, 강릉시, 성수 검색" /></label>
-                </div>
-                {(province || regionSearch.trim()) && (
-                  <div className="region-list" aria-label="전국 시군구 및 주요 생활권">
-                    <span>{regionSearch.trim() ? "검색 결과" : `${province} 주요 지역`}</span>
-                    {visibleRegions.length ? visibleRegions.map((option) => <button type="button" className={region === option.id ? "selected" : ""} key={option.id} onClick={() => { setRegion(option.id); setProvince(option.province); setRegionSearch(""); setNotice(""); }}><em>{option.level}</em>{option.name}</button>) : <small>일치하는 지역이 없습니다.</small>}
+                <div className="location-summary"><span>{selectedRegion ? "선택 지역" : "배송받을 지역을 선택해주세요"}</span>{selectedRegion && <strong>{regionTrail(selectedRegion)}</strong>}{selectedRegion && <button type="button" onClick={() => setLocationPickerOpen(true)}>지역 다시 선택</button>}</div>
+                <label className="region-search"><span>지역 검색</span><input type="search" value={regionSearch} onChange={(event) => { setRegionSearch(event.target.value); setLocationPickerOpen(true); }} placeholder="잠실, 송파, 강릉, 해운대 검색" /></label>
+                {regionSearch.trim() && (
+                  <div className="region-search-results" aria-label="지역 검색 결과">
+                    {visibleRegions.length ? visibleRegions.map((option) => <button type="button" key={option.id} onClick={() => selectSearchRegion(option)}><em>{option.level}</em><span>{regionTrail(option)}</span></button>) : <small>일치하는 지역이 없습니다.</small>}
                   </div>
                 )}
+                {locationPickerOpen && !regionSearch.trim() && (
+                  <div className="region-columns" aria-label="3단계 전국 지역 선택">
+                    <RegionColumn title="1. 시·도 선택" items={REGION_PROVINCES.map((name) => ({ id: name, label: name }))} selectedId={province} onSelect={(value) => { setProvince(value); setDistrict(""); setRegion(""); }} />
+                    <RegionColumn title="2. 시·군·구 선택" emptyText="시·도를 먼저 선택하세요" items={districtRegions.map((option) => ({ id: option.district, label: option.district }))} selectedId={district} onSelect={(value) => { setDistrict(value); setRegion(""); }} />
+                    <RegionColumn title="3. 읍·면·동 / 생활권 선택" emptyText="시·군·구를 먼저 선택하세요" items={livingRegions.map((option) => ({ id: option.id, label: option.level === "생활권" ? regionLeafName(option) : `${option.district} 전체` }))} selectedId={region} onSelect={(value) => { setRegion(value); setLocationPickerOpen(false); setNotice(""); }} />
+                  </div>
+                )}
+                {selectedRegion && <LeafletMap compact center={{ latitude: selectedRegion.latitude, longitude: selectedRegion.longitude }} regionName={regionTrail(selectedRegion)} />}
               </div>
               <div className="timeslot-section">
                 <div className="timeslot-heading"><strong>공동배송 시간대</strong><span>같은 지역과 같은 배송 시간대의 주문끼리 묶입니다</span></div>
@@ -572,34 +606,16 @@ export default function Home() {
 
 function CoordinateMap({ result }: { result: OrderResult }) {
   const user = result.userLocation;
-  const fitRadiusKm = useMemo(() => Math.max(2.4, ...result.candidates.map((candidate) => (candidate.distanceMeters ?? 0) / 1000 * 1.18)), [result.candidates]);
   const [focusedMartId, setFocusedMartId] = useState<string | number | null>(result.selectedMart?.id ?? null);
-  const [viewRadiusKm, setViewRadiusKm] = useState(fitRadiusKm);
   if (!user) return <p className="notice">사용자 기준 좌표가 없어 지도를 표시할 수 없습니다.</p>;
   const focusedMart = result.candidates.find((candidate) => candidate.martId === focusedMartId) ?? null;
   const selectedCandidate = result.candidates.find((candidate) => candidate.martId === result.selectedMart?.id) ?? null;
   const deliveryRoute = selectedCandidate && selectedCandidate.latitude !== null && selectedCandidate.longitude !== null
     ? estimateDeliveryRoute({ mart: { latitude: selectedCandidate.latitude, longitude: selectedCandidate.longitude }, hub: user, orderCount: result.participantCount })
     : null;
-  const radiusStyle = { width: `${Math.min(92, (2 / viewRadiusKm) * 100)}%` };
   return (
     <section className="coordinate-map" aria-label="반경 2km 마트 자동 매칭 지도">
-      <div className="map-header"><div><strong>{result.regionName} 반경 2km 매칭 지도</strong><span>선택 지역 중심 · 실제 매칭 후보 전체 보기</span></div><div className="map-controls"><button type="button" aria-label="지도 확대" onClick={() => setViewRadiusKm((current) => Math.max(0.6, current / 1.4))}>＋</button><button type="button" aria-label="지도 축소" onClick={() => setViewRadiusKm((current) => Math.min(500, current * 1.4))}>−</button><button type="button" onClick={() => setViewRadiusKm(fitRadiusKm)}>전체</button></div></div>
-      <div className="map-canvas">
-        <div className="radius-circle" style={radiusStyle}><span>2km</span></div>
-        <div className="user-marker" aria-label="선택 지역 중심"><i>중심</i><span>{result.regionName}</span></div>
-        {result.candidates.map((candidate) => {
-          if (candidate.latitude === null || candidate.longitude === null) return null;
-          const style = candidateMapPosition(candidate, user, viewRadiusKm);
-          const winner = result.selectedMart?.id === candidate.martId;
-          return (
-            <button type="button" aria-pressed={focusedMartId === candidate.martId} aria-label={`${candidate.martName} 상세 보기`} onClick={() => setFocusedMartId(candidate.martId)} className={`map-mart ${winner ? "winner" : candidate.eligible ? "eligible" : "excluded"}`} style={style} key={candidate.martId}>
-              <i>{winner ? "★" : candidate.eligible ? "✓" : "×"}</i>
-              <span>{candidate.martName}<small>{formatDistance(candidate.distanceMeters)} · {formatMoney(candidate.groupTotal)}</small></span>
-            </button>
-          );
-        })}
-      </div>
+      <LeafletMap center={user} regionName={result.regionName} candidates={result.candidates} selectedMartId={result.selectedMart?.id} onCandidateFocus={setFocusedMartId} />
       {focusedMart && (
         <div className="map-detail" role="status">
           <strong>{focusedMart.martName}</strong>
@@ -624,13 +640,18 @@ function Condition({ label, passed }: { label: string; passed: boolean }) {
   return <span className={passed ? "passed" : "failed"}>{passed ? "✓" : "×"} {label}</span>;
 }
 
-function candidateMapPosition(candidate: MatchCandidate, user: { latitude: number; longitude: number }, viewRadiusKm: number): CSSProperties {
-  const latitude = candidate.latitude ?? user.latitude;
-  const longitude = candidate.longitude ?? user.longitude;
-  const xKm = (longitude - user.longitude) * 111.32 * Math.cos(user.latitude * Math.PI / 180);
-  const yKm = (latitude - user.latitude) * 111.32;
-  const clamp = (value: number) => Math.max(6, Math.min(94, value));
-  return { left: `${clamp(50 + (xKm / viewRadiusKm) * 50)}%`, top: `${clamp(50 - (yKm / viewRadiusKm) * 50)}%` };
+function RegionColumn({ title, items, selectedId, onSelect, emptyText = "선택 항목이 없습니다" }: { title: string; items: Array<{ id: string; label: string }>; selectedId: string; onSelect: (id: string) => void; emptyText?: string }) {
+  return <section className="region-column"><strong>{title}</strong><div>{items.length ? items.map((item) => <button type="button" className={selectedId === item.id ? "selected" : ""} aria-pressed={selectedId === item.id} key={item.id} onClick={() => onSelect(item.id)}><span>{item.label}</span><i>{selectedId === item.id ? "✓" : "›"}</i></button>) : <small>{emptyText}</small>}</div></section>;
+}
+
+function regionLeafName(option: (typeof regions)[number]) {
+  return option.aliases.find((alias) => /[동읍면]$/.test(alias)) ?? option.name.split("·").at(-1)?.trim() ?? option.district;
+}
+
+function regionTrail(option: (typeof regions)[number]) {
+  if (option.level === "시도") return option.province;
+  if (option.level === "시군구") return `${option.province} > ${option.district} > ${option.district} 전체`;
+  return `${option.province} > ${option.district} > ${regionLeafName(option)}`;
 }
 
 function formatDemand(quantity: number, unit: GroupDemand["baseUnit"]) {
