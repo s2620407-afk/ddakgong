@@ -68,6 +68,8 @@ export type GroupDemand = {
   targetQuantity: number | null;
   progressPercent: number | null;
   orderCount: number;
+  deadline?: string | null;
+  estimatedSavings?: number | null;
 };
 
 export type MatchCandidate = {
@@ -130,6 +132,13 @@ const aliases: Record<string, string> = {
   달걀: "무항생제 계란",
   우유: "신선 우유",
   사과: "부사 사과",
+  바나나: "바나나",
+  딸기: "딸기",
+  쌀: "쌀",
+  라면: "라면",
+  돼지고기: "돼지고기",
+  요거트: "요거트",
+  두부: "두부",
 };
 
 const wordNumbers: Record<string, number> = {

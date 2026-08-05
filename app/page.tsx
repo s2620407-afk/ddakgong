@@ -3,7 +3,6 @@
 import { FormEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import {
   fallbackParse,
-  haversineDistanceMeters,
   resolveDeliveryWindow,
   type GroupDemand,
   type MatchCandidate,
@@ -12,12 +11,9 @@ import {
   type ParseMode,
 } from "../lib/order";
 import { LOCAL_ANONYMOUS_ID_KEY } from "../lib/local-order-store";
+import { NATIONWIDE_REGIONS, REGION_PROVINCES } from "../lib/regions";
 
-const regions = [
-  { id: "seongsu-1ga", name: "성수동", latitude: 37.5446, longitude: 127.0559 },
-  { id: "seongsu-2ga", name: "성수2가", latitude: 37.5397, longitude: 127.0562 },
-  { id: "jayang-dong", name: "자양동", latitude: 37.5344, longitude: 127.0716 },
-];
+const regions = NATIONWIDE_REGIONS;
 
 const deliveries = [
   { value: "오늘 20:00 - 22:00", label: "오늘 20:00~22:00" },
@@ -26,6 +22,15 @@ const deliveries = [
 ];
 
 const money = new Intl.NumberFormat("ko-KR");
+
+const foodCategories = [
+  { name: "채소", items: [{ name: "양파", order: "양파 500g" }, { name: "감자", order: "감자 1kg" }, { name: "토마토", order: "토마토 500g" }] },
+  { name: "과일", items: [{ name: "사과", order: "사과 4개" }, { name: "바나나", order: "바나나 2개" }, { name: "딸기", order: "딸기 1팩" }] },
+  { name: "육류", items: [{ name: "닭가슴살", order: "닭가슴살 500g" }, { name: "돼지고기", order: "돼지고기 500g" }] },
+  { name: "유제품", items: [{ name: "우유", order: "우유 1팩" }, { name: "요거트", order: "요거트 2팩" }, { name: "달걀", order: "달걀 6개" }] },
+  { name: "곡물·면", items: [{ name: "쌀", order: "쌀 1봉" }, { name: "라면", order: "라면 5봉" }] },
+  { name: "기타", items: [{ name: "대파", order: "대파 1봉" }, { name: "두부", order: "두부 1팩" }] },
+];
 
 type ServerStatus = {
   databaseConfigured: boolean;
@@ -49,7 +54,7 @@ type OrderHistoryEntry = {
 export default function Home() {
   const [text, setText] = useState("");
   const [region, setRegion] = useState("");
-  const [delivery, setDelivery] = useState("오늘 20:00 - 22:00");
+  const [delivery, setDelivery] = useState("내일 20:00 - 22:00");
   const [items, setItems] = useState<OrderItem[]>([]);
   const [groups, setGroups] = useState<GroupDemand[]>([]);
   const [step, setStep] = useState<"input" | "review" | "matched" | "completed" | "history">("input");
@@ -61,9 +66,9 @@ export default function Home() {
   const [anonymousId, setAnonymousId] = useState("");
   const [userOrders, setUserOrders] = useState<OrderHistoryEntry[]>([]);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
-  const [liveLocation, setLiveLocation] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [locationMode, setLocationMode] = useState<"requesting" | "live" | "demo">("demo");
-  const [showRegionList, setShowRegionList] = useState(false);
+  const [province, setProvince] = useState("");
+  const [regionSearch, setRegionSearch] = useState("");
+  const [foodCategory, setFoodCategory] = useState(foodCategories[0].name);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const restoredRef = useRef(false);
 
@@ -71,11 +76,18 @@ export default function Home() {
     () => items.map((item) => `${item.name} ${item.quantity}${item.unit}`).join(" · "),
     [items],
   );
+  const visibleRegions = useMemo(() => {
+    const query = regionSearch.trim().toLowerCase();
+    return regions.filter((candidate) => (
+      (query ? `${candidate.province} ${candidate.district} ${candidate.name}`.toLowerCase().includes(query) : candidate.province === province)
+    ));
+  }, [province, regionSearch]);
 
   function restoreResult(result: OrderResult, nextStep: "matched" | "completed") {
     setMatch(result);
     setGroups(result.groups);
     setRegion(result.regionId);
+    setProvince(regions.find((candidate) => candidate.id === result.regionId)?.province ?? "");
     setStep(nextStep);
   }
 
@@ -123,7 +135,7 @@ export default function Home() {
       .catch((error) => {
         if (!cancelled) {
           setServerStatus({ databaseConfigured: false, aiConfigured: false, dataMode: "unconfigured", mapMode: "coordinate" });
-          setNotice(error instanceof Error ? error.message : "서버 설정을 확인하지 못했습니다.");
+          setNotice(error instanceof Error ? error.message : "서비스 상태를 확인하지 못했습니다.");
         }
       });
     return () => { cancelled = true; };
@@ -146,27 +158,29 @@ export default function Home() {
     if (!serverStatus?.databaseConfigured) {
       const timer = window.setTimeout(() => {
         setGroups([]);
-        setGroupNotice("Supabase 서버 설정 후 실제 공동수요를 확인할 수 있습니다.");
+        setGroupNotice("공동구매 현황을 불러올 준비가 필요합니다. 잠시 후 다시 확인해 주세요.");
       }, 0);
       return () => window.clearTimeout(timer);
     }
     const range = resolveDeliveryWindow(delivery);
     const params = new URLSearchParams({ area: region, deliveryStart: range.start, deliveryEnd: range.end });
     let cancelled = false;
-    requestJson<{ groups: GroupDemand[] }>(`/api/groups?${params}`)
+    const loadGroups = () => requestJson<{ groups: GroupDemand[] }>(`/api/groups?${params}`)
       .then((payload) => {
         if (!cancelled) {
           setGroups(payload.groups);
-          setGroupNotice("");
+          setGroupNotice(payload.groups.length ? "" : "현재 모집 중인 주문이 없습니다.");
         }
       })
       .catch((error) => {
         if (!cancelled) {
           setGroups([]);
-          setGroupNotice(error instanceof Error ? error.message : "공동수요를 불러오지 못했습니다.");
+          setGroupNotice(error instanceof Error ? error.message : "공동구매 현황을 불러오지 못했습니다.");
         }
       });
-    return () => { cancelled = true; };
+    void loadGroups();
+    const interval = window.setInterval(() => void loadGroups(), 10_000);
+    return () => { cancelled = true; window.clearInterval(interval); };
   }, [delivery, region, refreshVersion, serverStatus?.databaseConfigured]);
 
   useEffect(() => {
@@ -207,7 +221,7 @@ export default function Home() {
       setItems(fallbackParse(text));
       setParseMode("direct");
       const reason = error instanceof ApiError && error.code === "OPENAI_NOT_CONFIGURED"
-        ? "OPENAI_API_KEY가 설정되지 않았습니다."
+        ? "AI 주문 정리 기능이 아직 준비되지 않았습니다."
         : "AI 변환을 완료하지 못했습니다.";
       setNotice(`${reason} 로컬 규칙 결과를 열었으니 직접 확인·수정해 주세요.`);
     } finally {
@@ -223,34 +237,8 @@ export default function Home() {
     setParseMode("direct");
   }
 
-  function useCurrentLocation() {
-    if (!navigator.geolocation) {
-      setLocationMode("demo");
-      setShowRegionList(true);
-      setNotice("현재 위치를 사용할 수 없어 직접 지역 선택을 열었습니다.");
-      return;
-    }
-    setLocationMode("requesting");
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const location = { latitude: coords.latitude, longitude: coords.longitude };
-        const nearest = regions.reduce((best, candidate) => (
-          haversineDistanceMeters(location, candidate) < haversineDistanceMeters(location, best) ? candidate : best
-        ));
-        setLiveLocation(location);
-        setLocationMode("live");
-        setRegion(nearest.id);
-        setShowRegionList(false);
-        setNotice(`현재 위치와 가장 가까운 지원 지역인 ${nearest.name}을 선택했습니다.`);
-      },
-      () => {
-        setLiveLocation(null);
-        setLocationMode("demo");
-        setShowRegionList(true);
-        setNotice("위치 권한을 사용할 수 없어 직접 지역 선택을 열었습니다.");
-      },
-      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300_000 },
-    );
+  function appendQuickFood(orderText: string) {
+    setText((current) => current.trim() ? `${current.trim()}, ${orderText}` : orderText);
   }
 
   async function saveAndMatchOrder() {
@@ -271,8 +259,8 @@ export default function Home() {
     try {
       const now = new Date();
       const range = resolveDeliveryWindow(delivery, now);
-      const demoLocation = regions.find((candidate) => candidate.id === region) ?? regions[0];
-      const orderLocation = liveLocation ?? demoLocation;
+      const orderLocation = regions.find((candidate) => candidate.id === region);
+      if (!orderLocation) throw new Error("지역을 선택해주세요.");
       if (Date.parse(range.start) <= now.getTime()) throw new Error("이미 시작된 배송시간입니다. 다른 시간을 선택해 주세요.");
       const payload = await requestJson<{ result: OrderResult }>("/api/orders", {
         method: "POST",
@@ -291,7 +279,7 @@ export default function Home() {
       setGroups(payload.result.groups);
       setStep("matched");
       setRefreshVersion((version) => version + 1);
-      setNotice("주문 초안을 DB에 저장하고 현재 공동수요로 자동 매칭했습니다. 결과 확인 후 최종 확정해 주세요.");
+      setNotice("주문을 접수하고 현재 공동수요로 자동 매칭했습니다. 결과 확인 후 최종 확정해 주세요.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "주문 저장과 자동 매칭을 완료하지 못했습니다.");
     } finally {
@@ -315,7 +303,7 @@ export default function Home() {
       setGroups(payload.result.groups);
       setStep("completed");
       setRefreshVersion((version) => version + 1);
-      setNotice("주문 상태와 최종 매칭 결과를 DB에 저장했습니다.");
+      setNotice("주문 확정과 최종 매칭을 안전하게 저장했습니다.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "주문을 최종 확정하지 못했습니다.");
     } finally {
@@ -333,7 +321,7 @@ export default function Home() {
       });
       if (match?.orderId === orderNumber) setMatch(null);
       setStep("history");
-      setNotice("주문을 취소하고 DB 공동수요를 다시 계산했습니다.");
+      setNotice("주문을 취소하고 공동수요를 다시 계산했습니다.");
       setRefreshVersion((version) => version + 1);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "주문을 취소하지 못했습니다.");
@@ -355,7 +343,7 @@ export default function Home() {
   }
 
   function resetBrowserIdentity() {
-    if (!window.confirm("이 브라우저의 익명 사용자 ID를 새로 만들까요? 기존 DB 주문은 삭제되지 않지만 이 브라우저의 내 주문 목록에서 더 이상 보이지 않습니다.")) return;
+    if (!window.confirm("이 기기의 주문 기록 연결을 새로 시작할까요? 기존 주문은 삭제되지 않지만 이 기기의 내 주문 목록에서는 보이지 않게 됩니다.")) return;
     const nextUserId = crypto.randomUUID();
     window.localStorage.setItem(LOCAL_ANONYMOUS_ID_KEY, nextUserId);
     setAnonymousId(nextUserId);
@@ -366,7 +354,7 @@ export default function Home() {
     setStep("input");
     restoredRef.current = true;
     setRefreshVersion((version) => version + 1);
-    setNotice("브라우저 익명 사용자 ID를 새로 발급했습니다. DB의 기존 주문은 삭제하지 않았습니다.");
+    setNotice("이 기기의 주문 기록 연결을 새로 시작했습니다. 기존 주문은 삭제되지 않았습니다.");
   }
 
   function resetOrder() {
@@ -394,9 +382,6 @@ export default function Home() {
         <div className="intro-copy">
           <h1>오늘 필요한 만큼만 담아보세요</h1>
           <p>우리 동네 주문과 함께 모아 가장 알맞은 마트를 찾아드려요.</p>
-          <span className={`status-chip ${serverStatus?.databaseConfigured ? "database" : "warning"}`}>
-            {serverStatus?.databaseConfigured ? "Supabase DB 모드" : "DB 설정 필요"}
-          </span>
         </div>
 
         <div className="order-card">
@@ -406,21 +391,26 @@ export default function Home() {
               <div className="textarea-wrap">
                 <textarea id="order-text" value={text} onChange={(event) => setText(event.target.value)} placeholder="예) 양파 500g이랑 감자 2개 필요해요" maxLength={500} />
               </div>
-              <div className="quick-examples" aria-label="자주 쓰는 주문 예시">
-                {["양파 500g", "계란 6개", "감자 1kg"].map((example) => (
-                  <button type="button" key={example} onClick={() => setText(example)}>{example}</button>
-                ))}
+              <div className="food-picker" aria-label="식품 빠른 선택">
+                <div className="food-category-tabs">
+                  {foodCategories.map((category) => <button type="button" className={foodCategory === category.name ? "selected" : ""} key={category.name} onClick={() => setFoodCategory(category.name)}>{category.name}</button>)}
+                </div>
+                <div className="quick-examples">
+                  {foodCategories.find((category) => category.name === foodCategory)?.items.map((item) => (
+                    <button type="button" key={item.name} onClick={() => appendQuickFood(item.order)}>＋ {item.name}</button>
+                  ))}
+                </div>
               </div>
               <div className="location-picker">
                 <div className="location-summary"><span>주문 지역</span><strong>{regions.find((candidate) => candidate.id === region)?.name ?? "지역을 선택해주세요"}</strong></div>
-                <div className="location-actions">
-                  <button type="button" onClick={useCurrentLocation} disabled={locationMode === "requesting"}>{locationMode === "requesting" ? "위치 확인 중…" : "현재 위치 사용"}</button>
-                  <button type="button" onClick={() => setShowRegionList((visible) => !visible)}>직접 지역 선택</button>
+                <div className="region-selectors">
+                  <label><span>시·도</span><div className="select-wrap"><select aria-label="시도 선택" value={province} onChange={(event) => { setProvince(event.target.value); setRegion(""); setRegionSearch(""); }}><option value="">시·도 선택</option>{REGION_PROVINCES.map((option) => <option value={option} key={option}>{option}</option>)}</select></div></label>
+                  <label><span>지역 검색</span><input type="search" value={regionSearch} onChange={(event) => setRegionSearch(event.target.value)} placeholder="송파구, 강릉시, 성수 검색" /></label>
                 </div>
-                {showRegionList && (
-                  <div className="region-list" aria-label="서울 주요 지역">
-                    <span>서울 주요 지역</span>
-                    {regions.map((option) => <button type="button" className={region === option.id ? "selected" : ""} key={option.id} onClick={() => { setRegion(option.id); setLiveLocation(null); setLocationMode("demo"); setShowRegionList(false); setNotice(""); }}>{option.name}</button>)}
+                {(province || regionSearch.trim()) && (
+                  <div className="region-list" aria-label="전국 시군구 및 주요 생활권">
+                    <span>{regionSearch.trim() ? "검색 결과" : `${province} 주요 지역`}</span>
+                    {visibleRegions.length ? visibleRegions.map((option) => <button type="button" className={region === option.id ? "selected" : ""} key={option.id} onClick={() => { setRegion(option.id); setProvince(option.province); setRegionSearch(""); setNotice(""); }}>{option.name}</button>) : <small>일치하는 지역이 없습니다.</small>}
                   </div>
                 )}
               </div>
@@ -452,14 +442,14 @@ export default function Home() {
               <button type="button" className="add-item" onClick={() => { setItems((current) => [...current, { id: crypto.randomUUID(), name: "", quantity: 1, unit: "개" }]); setParseMode("direct"); }}>＋ 품목 추가</button>
               <div className="review-summary"><span>주문 요약</span><strong>{itemSummary}</strong></div>
               {notice && <p className="notice">{notice}</p>}
-              <div className="button-row"><button type="button" className="secondary-button" onClick={() => setStep("input")}>다시 입력</button><button type="button" className="primary-button" disabled={loading} onClick={saveAndMatchOrder}>{loading ? "DB 저장·매칭 중…" : "공동수요 저장 후 자동매칭"}<span>→</span></button></div>
+              <div className="button-row"><button type="button" className="secondary-button" onClick={() => setStep("input")}>다시 입력</button><button type="button" className="primary-button" disabled={loading} onClick={saveAndMatchOrder}>{loading ? "주문 접수·매칭 중…" : "공동수요에 참여하고 자동매칭"}<span>→</span></button></div>
             </div>
           )}
 
           {step === "history" && (
             <div className="history-panel">
               <div className="review-title">
-                <div><span>Supabase 저장 내역</span><h3>내 주문</h3></div>
+                <div><span>저장된 주문 내역</span><h3>내 주문</h3></div>
                 <span className="status-chip">{userOrders.length}건</span>
               </div>
               {userOrders.length ? (
@@ -479,11 +469,11 @@ export default function Home() {
                     </article>
                   ))}
                 </div>
-              ) : <p className="notice">이 브라우저 UUID로 저장된 DB 주문이 아직 없습니다.</p>}
+              ) : <p className="notice">아직 저장된 주문이 없습니다.</p>}
               {notice && <p className="notice">{notice}</p>}
               <div className="history-footer">
                 <button className="secondary-button" type="button" onClick={() => setStep("input")}>주문 화면으로</button>
-                <button className="danger-link" type="button" onClick={resetBrowserIdentity}>브라우저 UUID 재발급</button>
+                <button className="danger-link" type="button" onClick={resetBrowserIdentity}>이 기기 주문 기록 새로 시작</button>
               </div>
             </div>
           )}
@@ -491,19 +481,19 @@ export default function Home() {
           {(step === "matched" || step === "completed") && match && (
             <div className="match-panel">
               <div className="success-mark">{step === "completed" ? "✓" : match.selectedMart ? "딱" : "!"}</div>
-              <span className="match-kicker">{step === "completed" ? "DB 주문 확정 완료" : "DB 공동수요·규칙 계산 결과"}</span>
+              <span className="match-kicker">{step === "completed" ? "주문 확정 완료" : "공동구매 조건 확인 결과"}</span>
               <h3>{step === "completed" ? "주문이 완료됐어요" : match.selectedMart ? "조건을 충족한 최저가 마트를 찾았어요" : "조건을 충족한 마트가 없어요"}</h3>
               <p>{match.selectionReason}</p>
 
               {match.selectedMart && (
                 <div className="matched-mart">
                   <div className="mart-symbol">딱</div>
-                  <div><span>실제 조건 검증 통과</span><strong>{match.selectedMart.name}</strong><small>선택 지역 기준 {formatDistance(match.selectedMart.distanceMeters)} · 참여 주문 {match.participantCount}건</small></div>
+                  <div><span>배송 조건 확인 완료</span><strong>{match.selectedMart.name}</strong><small>{match.regionName} 기준 {formatDistance(match.selectedMart.distanceMeters)} · 참여 주문 {match.participantCount}건</small></div>
                   <div className="saving"><span>공동주문 총액</span><b>{formatMoney(match.groupTotal)}</b></div>
                 </div>
               )}
 
-              <CoordinateMap key={match.orderId} result={match} locationMode={locationMode} />
+              <CoordinateMap key={match.orderId} result={match} />
 
               <div className="receipt">
                 {match.personalItems.map((item, index) => (
@@ -515,7 +505,12 @@ export default function Home() {
               </div>
 
               <div className="delivery-note"><i>●</i><div><span>공동배송 예정</span><strong>{match.deliveryLabel}</strong></div></div>
-              <div className="candidate-heading"><strong>마트별 실제 조건 비교</strong><span>DB 가격·재고·배송조건 기준</span></div>
+              {step === "completed" && (
+                <div className="order-timeline" aria-label="주문 진행 상태">
+                  {["주문 접수", "공동수요 결합", "마트 매칭 완료", "마트 확인 대기", "배송 예정"].map((label, index) => <div className={index < 3 ? "done" : "upcoming"} key={label}><i>{index < 3 ? "✓" : index + 1}</i><span>{label}</span><small>{index < 3 ? "완료" : "예정"}</small></div>)}
+                </div>
+              )}
+              <div className="candidate-heading"><strong>마트별 조건 비교</strong><span>가격·재고·배송조건 기준</span></div>
               <div className="item-list">
                 {match.candidates.map((candidate) => (
                   <div className="candidate-card" key={candidate.martId}>
@@ -524,6 +519,7 @@ export default function Home() {
                       <div><strong>{candidate.martName}</strong><small>{formatDistance(candidate.distanceMeters)}</small></div>
                       <b>{formatMoney(candidate.groupTotal)}</b>
                     </div>
+                    <div className="candidate-costs"><span>상품 {formatMoney(candidate.groupProductTotal)}</span><span>배송 {formatMoney(candidate.deliveryFee)}</span><strong>합계 {formatMoney(candidate.groupTotal)}</strong></div>
                     <div className="condition-grid">
                       <Condition label="2km" passed={candidate.withinRadius} />
                       <Condition label="재고" passed={candidate.inventoryOk} />
@@ -542,7 +538,11 @@ export default function Home() {
                   <button className="primary-button" type="button" disabled={loading || !match.selectedMart} onClick={finalizeOrder}>{loading ? "최종 조건 재확인 중…" : "이 조건으로 주문 확정"}<span>→</span></button>
                 </div>
               ) : (
-                <button className="primary-button" type="button" onClick={resetOrder}>새 주문 시작하기<span>↻</span></button>
+                <div className="completion-actions">
+                  <button className="secondary-button" type="button" onClick={() => setStep("history")}>내 주문 보기</button>
+                  <button className="secondary-button" type="button" onClick={() => document.getElementById("groups")?.scrollIntoView({ behavior: "smooth" })}>우리 동네 공동구매 더 보기</button>
+                  <button className="primary-button" type="button" onClick={resetOrder}>새 주문하기<span>↻</span></button>
+                </div>
               )}
               <small className="order-id">주문번호 {match.orderId} · 상태 {step === "completed" ? "confirmed" : "pending"}</small>
             </div>
@@ -559,30 +559,33 @@ export default function Home() {
                 <div className="group-card-head"><span className="food-icon" aria-hidden="true">{foodEmoji(group.productName)}</span><div><h3>{group.productName}</h3><span>{regions.find((option) => option.id === region)?.name} · 참여 {group.orderCount}건</span></div></div>
                 <div className="progress-label"><span>{formatDemand(group.currentQuantity, group.baseUnit)} 중 {group.targetQuantity === null ? "목표 미설정" : formatDemand(group.targetQuantity, group.baseUnit)}</span><b>{group.progressPercent === null ? "-" : `${group.progressPercent}%`}</b></div>
                 <div className="progress"><i style={{ width: `${group.progressPercent ?? 0}%` }} /></div>
-                <div className="delivery-time"><span>배송시간</span><strong>{deliveries.find((option) => option.value === delivery)?.label ?? delivery}</strong></div>
+                <div className="group-meta"><span>마감 <strong>{formatDeadline(group.deadline)}</strong></span><span>예상 절약 <strong>{group.estimatedSavings === null || group.estimatedSavings === undefined ? "매칭 후 계산" : formatMoney(group.estimatedSavings)}</strong></span></div>
               </article>
             ))}
           </div>
-        ) : <p className="notice">{groupNotice || "선택한 지역과 실제 배송시간에 모인 DB 주문이 아직 없습니다."}</p>}
+        ) : <p className="notice">{groupNotice || "현재 모집 중인 주문이 없습니다."}</p>}
       </section>
     </main>
   );
 }
 
-function CoordinateMap({ result, locationMode }: { result: OrderResult; locationMode: "requesting" | "live" | "demo" }) {
+function CoordinateMap({ result }: { result: OrderResult }) {
   const user = result.userLocation;
+  const fitRadiusKm = useMemo(() => Math.max(2.4, ...result.candidates.map((candidate) => (candidate.distanceMeters ?? 0) / 1000 * 1.18)), [result.candidates]);
   const [focusedMartId, setFocusedMartId] = useState<string | number | null>(result.selectedMart?.id ?? null);
+  const [viewRadiusKm, setViewRadiusKm] = useState(fitRadiusKm);
   if (!user) return <p className="notice">사용자 기준 좌표가 없어 지도를 표시할 수 없습니다.</p>;
   const focusedMart = result.candidates.find((candidate) => candidate.martId === focusedMartId) ?? null;
+  const radiusStyle = { width: `${Math.min(92, (2 / viewRadiusKm) * 100)}%` };
   return (
     <section className="coordinate-map" aria-label="반경 2km 마트 자동 매칭 지도">
-      <div className="map-header"><div><strong>반경 2km 매칭 지도</strong><span>{locationMode === "live" ? "현재 위치" : locationMode === "requesting" ? "위치 확인 중 · 지역 기준 좌표 사용" : "지역 기준 데모 위치"} · 실제 매칭 결과</span></div><small>북 ↑</small></div>
+      <div className="map-header"><div><strong>{result.regionName} 반경 2km 매칭 지도</strong><span>선택 지역 중심 · 실제 매칭 후보 전체 보기</span></div><div className="map-controls"><button type="button" aria-label="지도 확대" onClick={() => setViewRadiusKm((current) => Math.max(0.6, current / 1.4))}>＋</button><button type="button" aria-label="지도 축소" onClick={() => setViewRadiusKm((current) => Math.min(500, current * 1.4))}>−</button><button type="button" onClick={() => setViewRadiusKm(fitRadiusKm)}>전체</button></div></div>
       <div className="map-canvas">
-        <div className="radius-circle"><span>2km</span></div>
-        <div className="user-marker" aria-label="사용자 기준 위치"><i>나</i><span>기준 위치</span></div>
+        <div className="radius-circle" style={radiusStyle}><span>2km</span></div>
+        <div className="user-marker" aria-label="선택 지역 중심"><i>중심</i><span>{result.regionName}</span></div>
         {result.candidates.map((candidate) => {
           if (candidate.latitude === null || candidate.longitude === null) return null;
-          const style = candidateMapPosition(candidate, user);
+          const style = candidateMapPosition(candidate, user, viewRadiusKm);
           const winner = result.selectedMart?.id === candidate.martId;
           return (
             <button type="button" aria-pressed={focusedMartId === candidate.martId} aria-label={`${candidate.martName} 상세 보기`} onClick={() => setFocusedMartId(candidate.martId)} className={`map-mart ${winner ? "winner" : candidate.eligible ? "eligible" : "excluded"}`} style={style} key={candidate.martId}>
@@ -595,8 +598,9 @@ function CoordinateMap({ result, locationMode }: { result: OrderResult; location
       {focusedMart && (
         <div className="map-detail" role="status">
           <strong>{focusedMart.martName}</strong>
-          <span>{formatDistance(focusedMart.distanceMeters)} · {formatMoney(focusedMart.groupTotal)}</span>
-          <b>{result.selectedMart?.id === focusedMart.martId ? "최종 선정" : focusedMart.eligible ? "조건 통과 후보" : `제외 · ${focusedMart.exclusionReasons.join(" · ")}`}</b>
+          <span>{formatDistance(focusedMart.distanceMeters)}</span>
+          <div><span>상품금액 <b>{formatMoney(focusedMart.groupProductTotal)}</b></span><span>배송비 <b>{formatMoney(focusedMart.deliveryFee)}</b></span><span>최종 예상금액 <b>{formatMoney(focusedMart.groupTotal)}</b></span></div>
+          <p>{result.selectedMart?.id === focusedMart.martId ? `최종 선정 · ${result.selectionReason}` : focusedMart.eligible ? "조건을 통과한 비교 후보입니다." : `제외 · ${focusedMart.exclusionReasons.join(" · ")}`}</p>
         </div>
       )}
       <div className="map-legend"><span><i className="winner" />최종 매칭</span><span><i className="eligible" />조건 통과</span><span><i className="excluded" />조건 제외</span></div>
@@ -608,13 +612,13 @@ function Condition({ label, passed }: { label: string; passed: boolean }) {
   return <span className={passed ? "passed" : "failed"}>{passed ? "✓" : "×"} {label}</span>;
 }
 
-function candidateMapPosition(candidate: MatchCandidate, user: { latitude: number; longitude: number }): CSSProperties {
+function candidateMapPosition(candidate: MatchCandidate, user: { latitude: number; longitude: number }, viewRadiusKm: number): CSSProperties {
   const latitude = candidate.latitude ?? user.latitude;
   const longitude = candidate.longitude ?? user.longitude;
   const xKm = (longitude - user.longitude) * 111.32 * Math.cos(user.latitude * Math.PI / 180);
   const yKm = (latitude - user.latitude) * 111.32;
   const clamp = (value: number) => Math.max(6, Math.min(94, value));
-  return { left: `${clamp(50 + (xKm / 2.4) * 50)}%`, top: `${clamp(50 - (yKm / 2.4) * 50)}%` };
+  return { left: `${clamp(50 + (xKm / viewRadiusKm) * 50)}%`, top: `${clamp(50 - (yKm / viewRadiusKm) * 50)}%` };
 }
 
 function formatDemand(quantity: number, unit: GroupDemand["baseUnit"]) {
@@ -624,6 +628,13 @@ function formatDemand(quantity: number, unit: GroupDemand["baseUnit"]) {
 
 function formatMoney(value: number | null) {
   return value === null ? "계산 불가" : `${money.format(value)}원`;
+}
+
+function formatDeadline(value?: string | null) {
+  if (!value) return "배송 전";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "배송 전";
+  return new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 }
 
 function formatDistance(value: number | null) {

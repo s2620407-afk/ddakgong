@@ -23,11 +23,12 @@ test("딱공 서비스 화면을 서버 렌더링한다", async () => {
   assert.match(html, /오늘 필요한 만큼만 담아보세요/);
   assert.match(html, /우리 동네 주문과 함께 모아 가장 알맞은 마트를 찾아드려요/);
   assert.match(html, /우리 동네에서 모이는 중/);
-  assert.match(html, /양파 500g/);
-  assert.match(html, /계란 6개/);
-  assert.match(html, /감자 1kg/);
+  assert.match(html, /예\) 양파 500g이랑 감자 2개 필요해요/);
+  assert.match(html, /채소/);
+  assert.match(html, /과일/);
   assert.match(html, /주문 정리하기/);
-  assert.match(html, /DB 설정 필요/);
+  assert.match(html, /지역을 선택해주세요/);
+  assert.doesNotMatch(html, /DB 설정 필요|Supabase DB 모드|실시간 DB/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });
 

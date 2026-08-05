@@ -1,10 +1,7 @@
 import type { MartRecord, ProductRecord, RegionRecord } from "./order.ts";
+import { NATIONWIDE_REGIONS } from "./regions.ts";
 
-export const LOCAL_REGIONS: RegionRecord[] = [
-  { id: "seongsu-1ga", displayName: "성수동", latitude: 37.5446, longitude: 127.0559 },
-  { id: "seongsu-2ga", displayName: "성수2가", latitude: 37.5397, longitude: 127.0562 },
-  { id: "jayang-dong", displayName: "자양동", latitude: 37.5344, longitude: 127.0716 },
-];
+export const LOCAL_REGIONS: RegionRecord[] = NATIONWIDE_REGIONS.map(({ id, name, latitude, longitude }) => ({ id, displayName: name, latitude, longitude }));
 
 export const LOCAL_PRODUCTS: ProductRecord[] = [
   { id: "onion", canonicalName: "국산 양파", baseUnit: "g", targetQuantity: 5000, gramsPerPiece: 200 },
@@ -15,6 +12,13 @@ export const LOCAL_PRODUCTS: ProductRecord[] = [
   { id: "apple", canonicalName: "부사 사과", baseUnit: "개", targetQuantity: 20 },
   { id: "tomato", canonicalName: "완숙 토마토", baseUnit: "g", targetQuantity: 5000, gramsPerPiece: 200 },
   { id: "chicken-breast", canonicalName: "냉장 닭가슴살", baseUnit: "g", targetQuantity: 5000 },
+  { id: "banana", canonicalName: "바나나", baseUnit: "개", targetQuantity: 20 },
+  { id: "strawberry", canonicalName: "딸기", baseUnit: "팩", targetQuantity: 10 },
+  { id: "rice", canonicalName: "쌀", baseUnit: "봉", targetQuantity: 10 },
+  { id: "ramen", canonicalName: "라면", baseUnit: "봉", targetQuantity: 20 },
+  { id: "pork", canonicalName: "돼지고기", baseUnit: "g", targetQuantity: 5000 },
+  { id: "yogurt", canonicalName: "요거트", baseUnit: "팩", targetQuantity: 20 },
+  { id: "tofu", canonicalName: "두부", baseUnit: "팩", targetQuantity: 20 },
 ];
 
 export const LOCAL_MARTS: MartRecord[] = [

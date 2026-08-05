@@ -219,14 +219,28 @@ export async function computeOrderResult(orderNumber: string, anonymousId: strin
 export async function listDatabaseGroups(area: string, deliveryStart: string, deliveryEnd: string, client = createSupabaseRestClient()) {
   requireRegion(area);
   const { slot } = validateDeliverySlot(deliveryStart, deliveryEnd);
-  const rows = await client.select<DbGroupRow[]>("group_orders", {
-    select: "id,product_name,unit,area,delivery_slot,delivery_option,target_quantity,current_quantity,participant_count,status,updated_at",
-    area: `eq.${area}`,
-    delivery_slot: `eq.${slot}`,
-    status: "in.(collecting,ready)",
-    order: "updated_at.desc",
+  const [rows, prices] = await Promise.all([
+    client.select<DbGroupRow[]>("group_orders", {
+      select: "id,product_name,unit,area,delivery_slot,delivery_option,target_quantity,current_quantity,participant_count,status,updated_at",
+      area: `eq.${area}`,
+      delivery_slot: `eq.${slot}`,
+      status: "in.(collecting,ready)",
+      order: "updated_at.desc",
+    }),
+    client.select<DbMartProductRow[]>("mart_products", {
+      select: "product_name,price_per_unit,price_unit,stock_quantity,portion_unit,unit",
+    }),
+  ]);
+  return rows.map((row) => {
+    const demand = groupRowToDemand(row);
+    const unitPrices = prices
+      .filter((price) => price.product_name === row.product_name && price.unit === row.unit)
+      .map((price) => toNumber(price.price_per_unit) / toNumber(price.price_unit));
+    const estimatedSavings = unitPrices.length > 1
+      ? Math.max(0, Math.round((Math.max(...unitPrices) - Math.min(...unitPrices)) * demand.currentQuantity))
+      : null;
+    return { ...demand, deadline: row.delivery_slot.split("/")[0] ?? null, estimatedSavings };
   });
-  return rows.map(groupRowToDemand);
 }
 
 export async function listDatabaseOrders(anonymousId: string, options: ServiceOptions = {}): Promise<OrderHistoryEntry[]> {
