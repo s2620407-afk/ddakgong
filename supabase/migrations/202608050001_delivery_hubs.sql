@@ -287,3 +287,5 @@ grant execute on function public.create_pending_order(text, text, text, numeric,
 grant execute on function public.ensure_demo_region_coverage(text, text, numeric, numeric) to service_role;
 
 commit;
+
+NOTIFY pgrst, 'reload schema';
