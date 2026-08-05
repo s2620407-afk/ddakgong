@@ -43,6 +43,7 @@ test("클라이언트는 서버 API만 호출하고 Supabase·OpenAI 비밀키�
   assert.match(page, /window\.localStorage/);
   assert.match(page, /fetch\(/);
   assert.match(page, /\/api\/orders/);
+  assert.match(page, /const result = await fetchOrderResult\(order\.orderNumber\)/);
   assert.match(map, /반경 2km 공동배송 지도/);
   assert.match(page, /이 조건으로 주문 확정/);
   assert.doesNotMatch(page, /process\.env|Authorization|SUPABASE_(?:SECRET|SERVICE_ROLE)_KEY|supabase\.co\/rest|api\.openai\.com/);

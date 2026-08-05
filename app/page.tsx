@@ -131,8 +131,9 @@ export default function Home() {
       const latest = payload.orders.find((order) => order.status !== "cancelled");
       if (!latest) return;
       setDelivery(deliveryWindowForHistory(latest));
-      if (latest.result && latest.status === "confirmed") {
-        restoreResult(latest.result, "completed");
+      if (latest.status === "confirmed") {
+        const result = await fetchOrderResult(latest.orderNumber);
+        restoreResult(result, "completed");
       } else if (latest.status === "pending") {
         const result = await fetchOrderResult(latest.orderNumber);
         restoreResult(result, "matched");
@@ -416,7 +417,7 @@ export default function Home() {
   async function showSavedOrder(order: OrderHistoryEntry) {
     if (order.status === "cancelled") return;
     try {
-      const result = order.result ?? await fetchOrderResult(order.orderNumber);
+      const result = await fetchOrderResult(order.orderNumber);
       setDelivery(deliveryWindowForHistory(order));
       restoreResult(result, order.status === "confirmed" ? "completed" : "matched");
       setNotice("");
