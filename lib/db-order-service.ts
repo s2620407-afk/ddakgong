@@ -149,6 +149,9 @@ export function prepareDatabaseItems(items: OrderItem[]) {
   return normalized.map((item) => {
     const product = LOCAL_PRODUCTS.find((candidate) => candidate.id === item.productId);
     if (!product) throw new Error(`${item.name}은(는) 현재 공동구매 지원 상품이 아닙니다.`);
+    if (item.baseUnit !== product.baseUnit) {
+      throw new Error(`${item.productName}의 수량 단위를 확인해 주세요.`);
+    }
     const key = `${item.productName}::${item.baseUnit}`;
     if (seen.has(key)) throw new Error(`${item.productName} 품목이 중복되었습니다. 수량을 한 줄로 합쳐 주세요.`);
     seen.add(key);
@@ -547,10 +550,19 @@ function groupDbOrders(rows: DbOrderRow[]) {
 
 function dbOrderRowToItem(row: DbOrderRow): NormalizedOrderItem {
   const product = LOCAL_PRODUCTS.find((candidate) => candidate.canonicalName === row.product_name) ?? null;
+  if (product) {
+    const [normalized] = normalizeOrderItems([{
+      id: row.id,
+      name: row.product_name,
+      quantity: toNumber(row.original_quantity),
+      unit: row.original_unit,
+    }], LOCAL_PRODUCTS);
+    return normalized;
+  }
   return {
     id: row.id,
     name: row.product_name,
-    productId: product?.id ?? null,
+    productId: null,
     productName: row.product_name,
     quantity: toNumber(row.original_quantity),
     unit: row.original_unit,

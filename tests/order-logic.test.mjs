@@ -66,6 +66,31 @@ test("딸기 10개는 10팩이 아니라 1팩 가격으로 계산한다", () => 
   assert.equal(result.personalTotal, 5900);
 });
 
+test("전체 지원 상품의 자연스러운 입력 단위를 판매 단위로 변환한다", () => {
+  const cases = [
+    ["양파", 1, "kg", 1000, "g"],
+    ["감자", 2, "개", 400, "g"],
+    ["토마토", 3, "개", 600, "g"],
+    ["계란", 1, "팩", 10, "개"],
+    ["우유", 1, "개", 1, "팩"],
+    ["딸기", 10, "개", 1, "팩"],
+    ["요거트", 2, "개", 2, "팩"],
+    ["두부", 2, "개", 2, "팩"],
+    ["대파", 1, "개", 1, "봉"],
+    ["쌀", 5, "kg", 1, "봉"],
+    ["라면", 5, "개", 5, "봉"],
+    ["사과", 4, "개", 4, "개"],
+    ["바나나", 2, "개", 2, "개"],
+    ["닭가슴살", 500, "g", 500, "g"],
+    ["돼지고기", 1, "kg", 1000, "g"],
+  ];
+  for (const [name, quantity, unit, expectedQuantity, expectedUnit] of cases) {
+    const [item] = normalizeOrderItems([{ id: String(name), name: String(name), quantity: Number(quantity), unit }], LOCAL_PRODUCTS);
+    assert.equal(item.quantityBase, expectedQuantity, `${name} 수량`);
+    assert.equal(item.baseUnit, expectedUnit, `${name} 단위`);
+  }
+});
+
 test("2km·재고·소분·배송조건을 적용해 최저가 마트를 선정한다", () => {
   const items = normalizeOrderItems([
     { id: "onion", name: "양파", quantity: 500, unit: "g" },

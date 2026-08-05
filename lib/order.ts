@@ -16,7 +16,8 @@ export type ProductRecord = {
   baseUnit: BaseUnit;
   targetQuantity: number;
   gramsPerPiece?: number | null;
-  piecesPerPack?: number | null;
+  piecesPerPackage?: number | null;
+  gramsPerPackage?: number | null;
 };
 
 export type NormalizedOrderItem = OrderItem & {
@@ -241,15 +242,33 @@ export function normalizeOrderItems(items: OrderItem[], products: ProductRecord[
     const productName = canonicalizeName(item.name);
     const product = products.find((candidate) => candidate.canonicalName === productName) ?? null;
     const convertsPiecesToWeight = item.unit === "개" && product?.baseUnit === "g" && product.gramsPerPiece;
-    const convertsPiecesToPack = item.unit === "개" && product?.baseUnit === "팩";
-    const baseUnit = item.unit === "kg" || item.unit === "g" || convertsPiecesToWeight ? "g" : convertsPiecesToPack ? "팩" : item.unit;
+    const hasPackageBase = product?.baseUnit === "팩" || product?.baseUnit === "봉";
+    const convertsPiecesToPackage = item.unit === "개" && hasPackageBase;
+    const convertsWeightToPackage = (item.unit === "g" || item.unit === "kg") && hasPackageBase && product.gramsPerPackage;
+    const convertsPackageToPieces = item.unit === "팩" && product?.baseUnit === "개" && product.piecesPerPackage;
+    const baseUnit = convertsPiecesToWeight
+      ? "g"
+      : convertsPiecesToPackage || convertsWeightToPackage
+        ? product.baseUnit
+        : convertsPackageToPieces
+          ? "개"
+          : item.unit === "kg"
+            ? "g"
+            : item.unit;
+    const weightInGrams = item.unit === "kg" ? item.quantity * 1000 : item.quantity;
     const quantityBase = item.unit === "kg"
-      ? item.quantity * 1000
+      ? convertsWeightToPackage
+        ? Math.ceil(weightInGrams / (product.gramsPerPackage as number))
+        : weightInGrams
       : convertsPiecesToWeight
         ? item.quantity * (product.gramsPerPiece as number)
-        : convertsPiecesToPack
-          ? Math.ceil(item.quantity / (product.piecesPerPack ?? 1))
-          : item.quantity;
+        : convertsPiecesToPackage
+          ? Math.ceil(item.quantity / (product.piecesPerPackage ?? 1))
+          : convertsWeightToPackage
+            ? Math.ceil(weightInGrams / (product.gramsPerPackage as number))
+            : convertsPackageToPieces
+              ? item.quantity * (product.piecesPerPackage as number)
+              : item.quantity;
     return {
       ...item,
       name: productName,
