@@ -23,11 +23,14 @@ export function createSupabaseRestClient(options?: {
   const fetchImpl = options?.fetchImpl ?? fetch;
 
   async function request<T>(path: string, init?: RequestInit) {
+    const authorizationHeaders = config.supabaseServerKey.startsWith("sb_secret_")
+      ? {}
+      : { Authorization: `Bearer ${config.supabaseServerKey}` };
     const response = await fetchImpl(`${config.supabaseUrl}/rest/v1/${path}`, {
       ...init,
       headers: {
         apikey: config.supabaseServerKey,
-        Authorization: `Bearer ${config.supabaseServerKey}`,
+        ...authorizationHeaders,
         Accept: "application/json",
         "Content-Type": "application/json",
         ...init?.headers,
