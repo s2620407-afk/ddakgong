@@ -586,7 +586,7 @@ export default function Home() {
                 <div className="matched-mart">
                   <div className="mart-symbol">딱</div>
                   <div><span>배송 조건 확인 완료</span><strong>{match.selectedMart.name}</strong><small>{match.deliveryHub?.name ?? match.regionName}까지 {formatDistance(match.selectedMart.distanceMeters)} · 함께 배송 {match.deliveryHub?.currentOrderCount ?? match.participantCount}건</small></div>
-                  <div className="saving"><span>공동주문 총액</span><b>{formatMoney(match.groupTotal)}</b></div>
+                  <div className="saving"><span>내 예상 결제금액</span><b>{formatMoney(match.personalTotal)}</b></div>
                 </div>
               )}
 
@@ -615,9 +615,9 @@ export default function Home() {
                     <div className="candidate-main">
                       <span className={`candidate-badge ${candidate.eligible ? "eligible" : "excluded"}`}>{candidate.eligible ? candidateComparisonTag(match, candidate.martId) : "제외"}</span>
                       <div><strong>{candidate.martName}</strong><small>{formatDistance(candidate.distanceMeters)}</small></div>
-                      <b>{formatMoney(candidate.groupTotal)}</b>
+                      <b>공동 합계 {formatMoney(candidate.groupTotal)}</b>
                     </div>
-                    <div className="candidate-costs"><span>상품 {formatMoney(candidate.groupProductTotal)}</span><span>배송 {formatMoney(candidate.deliveryFee)}</span><strong>합계 {formatMoney(candidate.groupTotal)}</strong></div>
+                    <div className="candidate-costs"><span>공동 상품 {formatMoney(candidate.groupProductTotal)}</span><span>공동 배송 {formatMoney(candidate.deliveryFee)}</span><strong>공동 합계 {formatMoney(candidate.groupTotal)}</strong></div>
                     <div className="condition-grid">
                       <Condition label="2km" passed={candidate.withinRadius} />
                       <Condition label="재고" passed={candidate.inventoryOk} />

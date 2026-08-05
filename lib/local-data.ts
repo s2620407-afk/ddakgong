@@ -13,7 +13,7 @@ export const LOCAL_PRODUCTS: ProductRecord[] = [
   { id: "tomato", canonicalName: "완숙 토마토", baseUnit: "g", targetQuantity: 5000, gramsPerPiece: 200 },
   { id: "chicken-breast", canonicalName: "냉장 닭가슴살", baseUnit: "g", targetQuantity: 5000 },
   { id: "banana", canonicalName: "바나나", baseUnit: "개", targetQuantity: 20 },
-  { id: "strawberry", canonicalName: "딸기", baseUnit: "팩", targetQuantity: 10 },
+  { id: "strawberry", canonicalName: "딸기", baseUnit: "팩", targetQuantity: 10, piecesPerPack: 10 },
   { id: "rice", canonicalName: "쌀", baseUnit: "봉", targetQuantity: 10 },
   { id: "ramen", canonicalName: "라면", baseUnit: "봉", targetQuantity: 20 },
   { id: "pork", canonicalName: "돼지고기", baseUnit: "g", targetQuantity: 5000 },

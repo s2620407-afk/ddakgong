@@ -36,6 +36,36 @@ test("같은 상품·지역·배송시간 주문을 합산하고 진행률을 �
   assert.equal(onion?.orderCount, 2);
 });
 
+test("딸기 10개는 10팩이 아니라 1팩 가격으로 계산한다", () => {
+  const items = normalizeOrderItems([{ id: "strawberry", name: "딸기", quantity: 10, unit: "개" }], LOCAL_PRODUCTS);
+  assert.equal(items[0].quantityBase, 1);
+  assert.equal(items[0].baseUnit, "팩");
+  const region = LOCAL_REGIONS[0];
+  const result = matchMarts({
+    region,
+    deliveryWindow: "13:00-18:00",
+    orders: [{ id: "current", items }],
+    products: LOCAL_PRODUCTS,
+    marts: [{
+      id: "strawberry-mart",
+      name: "딸기 마트",
+      latitude: region.latitude,
+      longitude: region.longitude,
+      deliveryRegions: [region.id],
+      deliveryWindows: ["13:00-18:00"],
+      deliveryFee: 0,
+      freeDeliveryThreshold: 0,
+      minimumOrder: 0,
+      inventories: [{ productId: "strawberry", productName: "딸기", stockQuantity: 30, unit: "팩", splitUnit: 1, priceQuantity: 1, unitPrice: 5900 }],
+    }],
+    currentOrderId: "current",
+  });
+  assert.equal(result.personalItems[0].quantity, 10);
+  assert.equal(result.personalItems[0].unit, "개");
+  assert.equal(result.personalProductTotal, 5900);
+  assert.equal(result.personalTotal, 5900);
+});
+
 test("2km·재고·소분·배송조건을 적용해 최저가 마트를 선정한다", () => {
   const items = normalizeOrderItems([
     { id: "onion", name: "양파", quantity: 500, unit: "g" },

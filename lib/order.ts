@@ -16,6 +16,7 @@ export type ProductRecord = {
   baseUnit: BaseUnit;
   targetQuantity: number;
   gramsPerPiece?: number | null;
+  piecesPerPack?: number | null;
 };
 
 export type NormalizedOrderItem = OrderItem & {
@@ -240,13 +241,15 @@ export function normalizeOrderItems(items: OrderItem[], products: ProductRecord[
     const productName = canonicalizeName(item.name);
     const product = products.find((candidate) => candidate.canonicalName === productName) ?? null;
     const convertsPiecesToWeight = item.unit === "개" && product?.baseUnit === "g" && product.gramsPerPiece;
-    const convertsPieceToPack = item.unit === "개" && product?.baseUnit === "팩";
-    const baseUnit = item.unit === "kg" || item.unit === "g" || convertsPiecesToWeight ? "g" : convertsPieceToPack ? "팩" : item.unit;
+    const convertsPiecesToPack = item.unit === "개" && product?.baseUnit === "팩";
+    const baseUnit = item.unit === "kg" || item.unit === "g" || convertsPiecesToWeight ? "g" : convertsPiecesToPack ? "팩" : item.unit;
     const quantityBase = item.unit === "kg"
       ? item.quantity * 1000
       : convertsPiecesToWeight
         ? item.quantity * (product.gramsPerPiece as number)
-        : item.quantity;
+        : convertsPiecesToPack
+          ? Math.ceil(item.quantity / (product.piecesPerPack ?? 1))
+          : item.quantity;
     return {
       ...item,
       name: productName,
