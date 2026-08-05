@@ -149,7 +149,7 @@ input:focus {
 .location-summary strong { color: var(--text); font-size: 12px; }
 .location-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .location-actions button,
-.region-list button { min-height: 36px; padding: 0 10px; border: 1px solid #eee5de; border-radius: 8px; background: white; color: #625d58; font-size: 11px; font-weight: 650; }
+.region-list button { min-height: 36px; padding: 6px 10px; border: 1px solid #eee5de; border-radius: 8px; background: white; color: #625d58; font-size: 11px; font-weight: 650; }
 .location-actions button:first-child { border-color: #ffd1c6; background: var(--coral-soft); color: var(--coral-dark); }
 .location-actions button:disabled { cursor: wait; opacity: .65; }
 .region-selectors { display: grid; grid-template-columns: .8fr 1.2fr; gap: 8px; }
@@ -160,6 +160,7 @@ input:focus {
 .region-list > span { width: 100%; color: var(--muted); font-size: 9px; }
 .region-list > small { color: var(--muted); font-size: 9px; }
 .region-list button.selected { border-color: var(--coral); background: var(--coral-soft); color: var(--coral-dark); }
+.region-list button em { margin-right: 5px; padding: 2px 4px; border-radius: 4px; background: #f0eeea; color: var(--muted); font-size: 7px; font-style: normal; }
 .two-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -167,6 +168,19 @@ input:focus {
   margin-top: 14px;
 }
 .two-fields.delivery-field { grid-template-columns: 1fr; }
+.timeslot-section { margin-top: 14px; }
+.timeslot-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.timeslot-heading strong { font-size: 11px; }
+.timeslot-heading span { color: var(--muted); font-size: 8px; text-align: right; }
+.timeslot-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.timeslot-picker button { min-width: 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fafaf7; color: var(--text); text-align: left; }
+.timeslot-picker button > i { font-size: 17px; font-style: normal; }
+.timeslot-picker button > span { min-width: 0; display: grid; gap: 2px; }
+.timeslot-picker button b { font-size: 10px; }
+.timeslot-picker button small { overflow: hidden; color: var(--muted); font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
+.timeslot-picker button > em { padding: 3px 5px; border-radius: 999px; background: #eeece7; color: var(--sub); font-size: 7px; font-style: normal; font-weight: 750; }
+.timeslot-picker button.selected { border-color: var(--coral); background: var(--coral-soft); box-shadow: 0 0 0 2px rgba(255,101,66,.08); }
+.timeslot-picker button.selected > em { background: var(--coral); color: white; }
 .select-wrap { position: relative; }
 select,
 input {
@@ -261,6 +275,11 @@ input {
 .group-card-head > div { min-width: 0; }
 .group-card-head h3 { margin: 0 0 3px; font-size: 15px; letter-spacing: -.025em; }
 .group-card-head div span { color: var(--muted); font-size: 10px; }
+.group-badges { display: flex; gap: 4px; margin-bottom: 4px; }
+.group-badges em,
+.group-badges b { padding: 2px 5px; border-radius: 999px; font-size: 7px; font-style: normal; font-weight: 750; }
+.group-badges em { background: #faf5ed; color: #88745d; }
+.group-badges b { background: var(--sage-soft); color: #617361; }
 .progress-label {
   display: flex;
   justify-content: space-between;
@@ -541,6 +560,12 @@ input {
 .map-detail > div { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px 12px; }
 .map-detail > div b { color: var(--text); font-size: 8px; }
 .map-detail p { grid-column: 1 / -1; margin: 0; color: var(--coral-dark); font-size: 8px; line-height: 1.45; }
+.route-summary { display: grid; gap: 4px; padding: 10px 13px; border-bottom: 1px solid var(--line); background: #fffdf8; }
+.route-summary > div { display: flex; justify-content: space-between; gap: 10px; }
+.route-summary strong { font-size: 9px; }
+.route-summary b { color: var(--coral-dark); font-size: 9px; }
+.route-summary p { margin: 0; color: #555d58; font-size: 8px; }
+.route-summary small { color: var(--muted); font-size: 7px; }
 .map-legend { display: flex; gap: 12px; padding: 9px 13px; }
 .map-legend span { display: flex; align-items: center; gap: 4px; color: var(--sub); font-size: 7px; }
 .map-legend i { width: 7px; height: 7px; border-radius: 50%; background: #9ba09c; }
@@ -588,6 +613,7 @@ input {
   .intro-copy h1 { font-size: 28px; }
   .intro-copy p { font-size: 13px; }
   .order-card { padding: 18px; }
+  .timeslot-picker { grid-template-columns: 1fr; }
   .two-fields { grid-template-columns: 1fr; gap: 9px; }
   .region-selectors { grid-template-columns: 1fr; }
   .group-grid { grid-template-columns: 1fr; }

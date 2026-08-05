@@ -11,14 +11,15 @@ import {
   type ParseMode,
 } from "../lib/order";
 import { LOCAL_ANONYMOUS_ID_KEY } from "../lib/local-order-store";
-import { NATIONWIDE_REGIONS, REGION_PROVINCES } from "../lib/regions";
+import { estimateDeliveryRoute } from "../lib/dijkstra";
+import { NATIONWIDE_REGIONS, REGION_PROVINCES, searchNationwideRegions } from "../lib/regions";
 
 const regions = NATIONWIDE_REGIONS;
 
 const deliveries = [
-  { value: "오늘 20:00 - 22:00", label: "오늘 20:00~22:00" },
-  { value: "내일 18:00 - 20:00", label: "내일 18:00~20:00" },
-  { value: "내일 20:00 - 22:00", label: "내일 20:00~22:00" },
+  { value: "내일 05:00 - 08:00", label: "새벽 배송", badge: "새벽", icon: "🌙", description: "05:00~08:00 · 이른 아침 문 앞 도착" },
+  { value: "내일 09:00 - 12:00", label: "오전 배송", badge: "오전", icon: "☀️", description: "09:00~12:00 · 오전 중 공동배송" },
+  { value: "내일 13:00 - 18:00", label: "오후 배송", badge: "오후", icon: "🌤️", description: "13:00~18:00 · 오후 시간 공동배송" },
 ];
 
 const money = new Intl.NumberFormat("ko-KR");
@@ -54,7 +55,7 @@ type OrderHistoryEntry = {
 export default function Home() {
   const [text, setText] = useState("");
   const [region, setRegion] = useState("");
-  const [delivery, setDelivery] = useState("내일 20:00 - 22:00");
+  const [delivery, setDelivery] = useState("내일 13:00 - 18:00");
   const [items, setItems] = useState<OrderItem[]>([]);
   const [groups, setGroups] = useState<GroupDemand[]>([]);
   const [step, setStep] = useState<"input" | "review" | "matched" | "completed" | "history">("input");
@@ -77,10 +78,7 @@ export default function Home() {
     [items],
   );
   const visibleRegions = useMemo(() => {
-    const query = regionSearch.trim().toLowerCase();
-    return regions.filter((candidate) => (
-      (query ? `${candidate.province} ${candidate.district} ${candidate.name}`.toLowerCase().includes(query) : candidate.province === province)
-    ));
+    return searchNationwideRegions(regionSearch, province);
   }, [province, regionSearch]);
 
   function restoreResult(result: OrderResult, nextStep: "matched" | "completed") {
@@ -179,7 +177,7 @@ export default function Home() {
         }
       });
     void loadGroups();
-    const interval = window.setInterval(() => void loadGroups(), 10_000);
+    const interval = window.setInterval(() => void loadGroups(), 5_000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [delivery, region, refreshVersion, serverStatus?.databaseConfigured]);
 
@@ -410,12 +408,15 @@ export default function Home() {
                 {(province || regionSearch.trim()) && (
                   <div className="region-list" aria-label="전국 시군구 및 주요 생활권">
                     <span>{regionSearch.trim() ? "검색 결과" : `${province} 주요 지역`}</span>
-                    {visibleRegions.length ? visibleRegions.map((option) => <button type="button" className={region === option.id ? "selected" : ""} key={option.id} onClick={() => { setRegion(option.id); setProvince(option.province); setRegionSearch(""); setNotice(""); }}>{option.name}</button>) : <small>일치하는 지역이 없습니다.</small>}
+                    {visibleRegions.length ? visibleRegions.map((option) => <button type="button" className={region === option.id ? "selected" : ""} key={option.id} onClick={() => { setRegion(option.id); setProvince(option.province); setRegionSearch(""); setNotice(""); }}><em>{option.level}</em>{option.name}</button>) : <small>일치하는 지역이 없습니다.</small>}
                   </div>
                 )}
               </div>
-              <div className="two-fields delivery-field">
-                <label><span className="sr-only">배송 시간</span><div className="select-wrap"><select aria-label="배송 시간" value={delivery} onChange={(event) => setDelivery(event.target.value)}>{deliveries.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div></label>
+              <div className="timeslot-section">
+                <div className="timeslot-heading"><strong>공동배송 시간대</strong><span>같은 지역과 같은 배송 시간대의 주문끼리 묶입니다</span></div>
+                <div className="timeslot-picker" role="radiogroup" aria-label="공동배송 시간대">
+                  {deliveries.map((option) => <button type="button" role="radio" aria-checked={delivery === option.value} className={delivery === option.value ? "selected" : ""} key={option.value} onClick={() => setDelivery(option.value)}><i>{option.icon}</i><span><b>{option.label}</b><small>{option.description}</small></span><em>{option.badge}</em></button>)}
+                </div>
               </div>
               {notice && <p className="notice">{notice}</p>}
               <button className="primary-button" disabled={loading} type="submit">{loading ? "주문을 정리하고 있어요…" : "주문 정리하기"}</button>
@@ -554,12 +555,12 @@ export default function Home() {
         <div className="section-heading"><h2>우리 동네에서 모이는 중</h2></div>
         {groups.length ? (
           <div className="group-grid">
-            {groups.slice(0, 4).map((group) => (
+            {groups.slice(0, 8).map((group) => (
               <article className="group-card" key={`${group.productId ?? group.productName}-${group.baseUnit}`}>
-                <div className="group-card-head"><span className="food-icon" aria-hidden="true">{foodEmoji(group.productName)}</span><div><h3>{group.productName}</h3><span>{regions.find((option) => option.id === region)?.name} · 참여 {group.orderCount}건</span></div></div>
+                <div className="group-card-head"><span className="food-icon" aria-hidden="true">{foodEmoji(group.productName)}</span><div><div className="group-badges"><em>{foodCategoryFor(group.productName)}</em><b>{deliveryBadge(delivery)} 배송</b></div><h3>{group.productName}</h3><span>{regions.find((option) => option.id === region)?.name} · 참여 {group.orderCount}건</span></div></div>
                 <div className="progress-label"><span>{formatDemand(group.currentQuantity, group.baseUnit)} 중 {group.targetQuantity === null ? "목표 미설정" : formatDemand(group.targetQuantity, group.baseUnit)}</span><b>{group.progressPercent === null ? "-" : `${group.progressPercent}%`}</b></div>
                 <div className="progress"><i style={{ width: `${group.progressPercent ?? 0}%` }} /></div>
-                <div className="group-meta"><span>마감 <strong>{formatDeadline(group.deadline)}</strong></span><span>예상 절약 <strong>{group.estimatedSavings === null || group.estimatedSavings === undefined ? "매칭 후 계산" : formatMoney(group.estimatedSavings)}</strong></span></div>
+                <div className="group-meta"><span>마감까지 <strong>{formatTimeRemaining(group.deadline)}</strong></span><span>예상 절약 <strong>{group.estimatedSavings === null || group.estimatedSavings === undefined ? "매칭 후 계산" : formatMoney(group.estimatedSavings)}</strong></span></div>
               </article>
             ))}
           </div>
@@ -576,6 +577,10 @@ function CoordinateMap({ result }: { result: OrderResult }) {
   const [viewRadiusKm, setViewRadiusKm] = useState(fitRadiusKm);
   if (!user) return <p className="notice">사용자 기준 좌표가 없어 지도를 표시할 수 없습니다.</p>;
   const focusedMart = result.candidates.find((candidate) => candidate.martId === focusedMartId) ?? null;
+  const selectedCandidate = result.candidates.find((candidate) => candidate.martId === result.selectedMart?.id) ?? null;
+  const deliveryRoute = selectedCandidate && selectedCandidate.latitude !== null && selectedCandidate.longitude !== null
+    ? estimateDeliveryRoute({ mart: { latitude: selectedCandidate.latitude, longitude: selectedCandidate.longitude }, hub: user, orderCount: result.participantCount })
+    : null;
   const radiusStyle = { width: `${Math.min(92, (2 / viewRadiusKm) * 100)}%` };
   return (
     <section className="coordinate-map" aria-label="반경 2km 마트 자동 매칭 지도">
@@ -601,6 +606,13 @@ function CoordinateMap({ result }: { result: OrderResult }) {
           <span>{formatDistance(focusedMart.distanceMeters)}</span>
           <div><span>상품금액 <b>{formatMoney(focusedMart.groupProductTotal)}</b></span><span>배송비 <b>{formatMoney(focusedMart.deliveryFee)}</b></span><span>최종 예상금액 <b>{formatMoney(focusedMart.groupTotal)}</b></span></div>
           <p>{result.selectedMart?.id === focusedMart.martId ? `최종 선정 · ${result.selectionReason}` : focusedMart.eligible ? "조건을 통과한 비교 후보입니다." : `제외 · ${focusedMart.exclusionReasons.join(" · ")}`}</p>
+        </div>
+      )}
+      {deliveryRoute && (
+        <div className="route-summary">
+          <div><strong>다익스트라 기반 예상 최단거리</strong><b>약 {deliveryRoute.distanceKm.toFixed(2)}km · 약 {deliveryRoute.durationMinutes}분</b></div>
+          <p>예상 경로 · {deliveryRoute.path.join(" → ")}</p>
+          <small>좌표 간 거리로 계산한 예상값이며 실제 도로 내비게이션 경로가 아닙니다.</small>
         </div>
       )}
       <div className="map-legend"><span><i className="winner" />최종 매칭</span><span><i className="eligible" />조건 통과</span><span><i className="excluded" />조건 제외</span></div>
@@ -630,11 +642,13 @@ function formatMoney(value: number | null) {
   return value === null ? "계산 불가" : `${money.format(value)}원`;
 }
 
-function formatDeadline(value?: string | null) {
+function formatTimeRemaining(value?: string | null) {
   if (!value) return "배송 전";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "배송 전";
-  return new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  const remainingMinutes = Math.max(0, Math.floor((date.getTime() - Date.now()) / 60_000));
+  if (remainingMinutes < 60) return `${remainingMinutes}분`;
+  return `${Math.floor(remainingMinutes / 60)}시간 ${remainingMinutes % 60}분`;
 }
 
 function formatDistance(value: number | null) {
@@ -649,6 +663,19 @@ function foodEmoji(name: string) {
   if (name.includes("사과")) return "🍎";
   if (name.includes("우유")) return "🥛";
   return "🛒";
+}
+
+function foodCategoryFor(name: string) {
+  if (/사과|바나나|딸기/.test(name)) return "과일";
+  if (/양파|감자|토마토|대파/.test(name)) return "채소";
+  if (/계란|달걀|우유|요거트/.test(name)) return "달걀·유제품";
+  if (/돼지고기|닭가슴살/.test(name)) return "육류";
+  if (/쌀|라면/.test(name)) return "곡물";
+  return "기타";
+}
+
+function deliveryBadge(value: string) {
+  return deliveries.find((option) => option.value === value)?.badge ?? "공동";
 }
 
 function orderStatusLabel(status: OrderHistoryEntry["status"]) {
