@@ -81,6 +81,20 @@ test("migration·seed·화면이 수령지 저장, 대학가 거점, 완료 정�
   for (const value of ["기숙사와 대학가 주문을 한곳으로 모아 배송비를 줄여요", "공동배송 수령지", "상세 공동수령 위치", "함께 배송", "예상 도착 시간", "수령지배송"]) assert.match(page, new RegExp(value));
 });
 
+test("영상용 seed는 촬영 당일 공동수요와 비교 마트를 중복 없이 준비한다", async () => {
+  const [seed, scenario] = await Promise.all([
+    readFile(new URL("../supabase/seed.video-demo.sql", import.meta.url), "utf8"),
+    readFile(new URL("../DEMO_VIDEO_SCENARIO.md", import.meta.url), "utf8"),
+  ]);
+  for (const value of ["경희대학교 국제캠퍼스 기숙사 택배보관함", "경희대 외곽 창고마트", "delete from public.orders", "부사 사과", "신선 우유", "무항생제 계란", "13:00-18:00"]) {
+    assert.match(seed, new RegExp(value));
+  }
+  assert.match(seed, /반경 밖 비교 마트/);
+  assert.match(scenario, /0:00~0:10/);
+  assert.match(scenario, /이 조건으로 주문 확정/);
+  assert.match(scenario, /내 주문 보기/);
+});
+
 function scenario(regionId, latitude, longitude, deliveryWindow, items) {
   const normalized = normalizeOrderItems(items, LOCAL_PRODUCTS);
   const orders = [{ id: "current", items: normalized }];

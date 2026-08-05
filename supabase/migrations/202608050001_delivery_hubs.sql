@@ -255,10 +255,10 @@ begin
 
   insert into public.mart_products (mart_id, product_name, price_per_unit, price_unit, stock_quantity, portion_unit, unit)
   select mart.id, product.name, product.base_price + mart.price_delta, product.price_unit,
-    product.stock - mart.stock_delta,
+    greatest(product.portion, product.stock - mart.stock_delta),
     case when mart.coarse_portion and product.unit = 'g' then 100 else product.portion end,
     product.unit
-  from (values (v_mart_a, 0, 0, false), (v_mart_b, 25, 10000, false), (v_mart_c, 45, 20000, true)) as mart(id, price_delta, stock_delta, coarse_portion)
+  from (values (v_mart_a, 0, 0, false), (v_mart_b, 25, 1000, false), (v_mart_c, 45, 2000, true)) as mart(id, price_delta, stock_delta, coarse_portion)
   cross join (values
     ('국산 양파', 180, 100, 100000, 1, 'g'), ('햇감자', 160, 100, 100000, 1, 'g'),
     ('완숙 토마토', 210, 100, 100000, 1, 'g'), ('부사 사과', 1100, 1, 10000, 1, '개'),
